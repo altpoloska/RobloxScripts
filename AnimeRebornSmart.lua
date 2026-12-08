@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.8
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.9
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -204,7 +204,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v3.8",
+        username = "CG Extreme Auto v3.9",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -484,7 +484,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v3.8 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v3.9 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -512,7 +512,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v3.8 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v3.9 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -1155,7 +1155,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v3.8 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v3.9 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1498,7 +1498,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v3.8 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v3.9 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1511,7 +1511,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v3.8 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v3.9 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1524,7 +1524,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v3.8 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v3.9 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1721,7 +1721,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v3.8 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v3.9 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -1938,13 +1938,13 @@ local BOSS_FOCUS_UNITS = {
 
 -- Duplicator preference (Gojo [Reborn] cannot be duplicated; prioritize S-Tier Hybrid/Boss shredders!)
 local DUPLICATOR_PRIORITY = {
-    ["Toji [Evo]"]    = 100, -- 2->4 Toji: melts both Ground (+250% Boss) & Flying (Hybrid)!
-    ["Yuta [Evo]"]    = 98,  -- 1->3 Yuta: 1218 raw DPS + crit scaling
-    ["Geto [Evo]"]    = 96,  -- 1->3 Geto: 987 raw DPS + native Hybrid 100% vs W100 Flying!
-    ["Sukuna"]        = 94,  -- 2->4 Sukuna: 144k+ eDPS + Hybrid + Malevolent Shrine!
-    ["Itadori [Evo]"] = 86,  -- 824 raw DPS + Black Flash
+    ["Toji [Evo]"]    = 100, -- 2->4 Toji: melts both Ground (+250% Boss) & W100 Kurourushi Flying (Hybrid)!
+    ["Geto [Evo]"]    = 98,  -- 1->3 Geto: 987 raw DPS + native Hybrid 100% vs W100 Kurourushi Flying!
+    ["Sukuna"]        = 96,  -- 2->4 Sukuna: 144k+ eDPS + Hybrid vs W100 Flying + Malevolent Shrine!
+    ["Yuta [Evo]"]    = 90,  -- Ground-only: NEVER burn late Duplicators on Yuta before Hybrid S-Tiers (Toji/Geto/Sukuna)!
+    ["Nobara [Evo]"]  = 88,  -- Pure Air DPS vs W100 Kurourushi Flying
+    ["Itadori [Evo]"] = 86,  -- Early wave <= 22 opener only (2x-3x Itadori)
     ["Todo [Evo]"]    = 84,  -- 786 raw DPS + Hybrid
-    ["Nobara [Evo]"]  = 82,  -- 616 raw DPS + Air
     ["Mahito [Evo]"]  = 78,
 }
 
@@ -2289,7 +2289,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v3.8 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v3.9 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -3616,9 +3616,9 @@ local function runMatch()
             return false
         end
 
-        -- 5. PRIORITY #5: Grab remaining 2 Duplicators STRICTLY for S-Tier carries (Toji / Yuta / Geto / Sukuna)!
+        -- 5. PRIORITY #5: Grab remaining 2 Duplicators STRICTLY for HYBRID S-Tier carries (Toji / Geto / Sukuna) to shred W100 Kurourushi Flying!
         if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
-            if buyBestDuplicator(92) then
+            if buyBestDuplicator(96) then
                 return true
             end
         end
@@ -3641,27 +3641,27 @@ local function runMatch()
             return false
         end
 
-        -- 8. PRIORITY #8: Remaining Duplicators on Toji / Yuta / Geto / Sukuna; if 0 S-Tier by W55, spend 1 on Todo/Nobara (keeps 1 reserved for S-Tier until W72!)
+        -- 8. PRIORITY #8: Remaining Duplicators -> STRICTLY Hybrid S-Tier (Toji / Geto / Sukuna) until W74; if 0 Hybrid S-Tier by W74, allow Yuta/Nobara/Todo!
         if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
             local remDup = tonumber(shop.Duplicator.remaining) or 1
-            local minDupPri = 92
-            if wave >= 72 then
-                minDupPri = 82
-            elseif wave >= 55 and remDup > 1 then
-                minDupPri = 84 -- Allow 1 Todo [Evo] (786 Hybrid) or Nobara [Evo] (616 Air) duplicate if S-Tier hasn't dropped yet!
+            local minDupPri = 96
+            if wave >= 78 then
+                minDupPri = 84
+            elseif wave >= 70 and remDup > 1 then
+                minDupPri = 88 -- Allow 1 Nobara [Evo] (Air) / Yuta if no Hybrid S-Tier dropped yet, saving final Dup for Toji/Geto/Sukuna!
             end
             if buyBestDuplicator(minDupPri) then
                 return true
             end
         end
 
-        -- 9. PRIORITY #9: Spam Recruits to drain all 20 Rare/Epic/Leg caps -> 100% Mythic/Secret/Exclusive/Reborn pulls!
-        if shop.Recruit and shop.Recruit.enabled and (wave < 78 or recruitPrice <= 480) then
+        -- 9. PRIORITY #9: Keep recruiting all the way through W98 so we ALWAYS pull Gojo [Reborn], Toji #2, Sukuna, Geto & Nobara for W100 Kurourushi Flying!
+        if shop.Recruit and shop.Recruit.enabled and wave < 99 then
             if buyRecruit() then return true end
         end
 
-        -- 10. PRIORITY #10: Late-game SP sink -> buy TraitOrb (65 SP) STRICTLY for non-Secret S-Tier carries (Gojo/Toji/Yuta/Geto/Sukuna)!
-        if wave >= 68 and wave < 96 and syncVersion ~= lastOrbSyncVersion and (tonumber(cgState.orbs) or 0) == 0 and shop.TraitOrb and shop.TraitOrb.enabled then
+        -- 10. PRIORITY #10: Late-game SP sink -> buy TraitOrb (65 SP) ONLY when Recruit isn't affordable or pool is already stacked (W82+)
+        if wave >= 82 and wave < 96 and syncVersion ~= lastOrbSyncVersion and (tonumber(cgState.orbs) or 0) == 0 and shop.TraitOrb and shop.TraitOrb.enabled then
             local bestTarget, bestPri = nil, -1
             for _, p in ipairs(cgState.placed or {}) do
                 if not p.economy and getUnitTier(p.unit) >= 92 then
