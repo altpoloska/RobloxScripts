@@ -1,12 +1,15 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.5
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.6
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
         getgenv().webhook = "https://discord.com/api/webhooks/..."
         -- Optional clone flags:
-        -- getgenv().disable3d = true   -- Enables 3D OFF + periodic GC-flush pulse (prevents 3D-OFF 4GB RAM leak!) + Low-RAM visual stripper
-        -- getgenv().lowRam = true      -- Enables AssetWarmupOff + ViewportFrame FBO killer + Workspace visual stripper even with 3D ON
+        -- getgenv().disable3d = true          -- Solid black screen + silent GC-flush pulse + Low-RAM visual stripper
+        -- getgenv().lowRam = true             -- Enables AssetWarmupOff + ViewportFrame killer + Workspace visual stripper even with 3D ON
+        -- getgenv().autoCodes = true          -- Auto-redeems active codes in Lobby (skips already redeemed via RedeemedCodes!)
+        -- getgenv().codes = { "ExtraCode" }   -- Optional extra codes to auto-redeem in addition to built-in active list
+        -- getgenv().adminAbusePing = "@everyone" -- Optional ping string for Admin Abuse Shiny/Summon Luck webhook alerts ("" to mute ping)
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
@@ -49,6 +52,8 @@ local CONFIG = {
     ChaosCapMidWave = 60, -- Gear 2 (W60-W100): smooth ChaosEnemyCap 100 -> 60 (fast Chaos, no 100-mob overflow!)
     Safe2xWave = 999, -- Full Chaos all the way to W100 when healthy! (Set e.g. 75 if you ever want forced 2x late)
     Emergency2xHp = tonumber(env.emergency2xHp) or 30, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed ONLY if BaseHP <= 30 on W50+!
+    AutoCodes = (env.autoCodes ~= false and env.AutoCodes ~= false),
+    AdminAbuseAlert = (env.adminAbuseAlert ~= false and env.AdminAbuseAlert ~= false),
     TickInterval = 0.18, -- Turbo speedrun tick
 }
 
@@ -179,7 +184,7 @@ local function getHttpRequestFn()
     return nil
 end
 
-local function sendDiscordWebhook(embed)
+local function sendDiscordWebhook(embed, contentText)
     local url = getWebhookUrl()
     if not url then return end
     local reqFn = getHttpRequestFn()
@@ -188,10 +193,14 @@ local function sendDiscordWebhook(embed)
         return
     end
     task.spawn(function()
-        local okEnc, body = pcall(HttpService.JSONEncode, HttpService, {
-            username = "CG Extreme Auto v3.5",
+        local payload = {
+            username = "CG Extreme Auto v3.6",
             embeds = { embed },
-        })
+        }
+        if type(contentText) == "string" and contentText ~= "" then
+            payload.content = contentText
+        end
+        local okEnc, body = pcall(HttpService.JSONEncode, HttpService, payload)
         if not okEnc or type(body) ~= "string" then return end
         local okReq, res = pcall(reqFn, {
             Url = url,
@@ -203,6 +212,277 @@ local function sendDiscordWebhook(embed)
             logLine("Webhook error: " .. tostring(res))
         end
     end)
+end
+
+-- ============================================================================
+-- 1B. ADMIN ABUSE LIVE WATCHER (SHINY / SUMMON LUCK INSTANT DISCORD ALERT!)
+-- ============================================================================
+local ADMIN_ABUSE_LABELS = {
+    ShinyChance = "SHINY CHANCE",
+    SummonLuck = "SUMMON LUCK",
+    TraitLuck = "TRAIT LUCK",
+    StatLuck = "STAT LUCK",
+    FreeTraitRolls = "FREE TRAIT REROLLS",
+    FreeStatRolls = "FREE STAT REROLLS",
+    Gems = "GEMS",
+    Gold = "GOLD",
+    PlayerXP = "PLAYER XP",
+    UnitXP = "UNIT XP",
+    Drops = "DROP CHANCE",
+}
+local ADMIN_ABUSE_HIGH_PRIORITY = {
+    ShinyChance = true,
+    SummonLuck = true,
+    FreeTraitRolls = true,
+    FreeStatRolls = true,
+    TraitLuck = true,
+}
+local adminAbuseWatcherStarted = false
+local lastAdminAbuseSig = ""
+local lastAdminAnnounceSig = ""
+
+local function startAdminAbuseWatcher()
+    if adminAbuseWatcherStarted or not CONFIG.AdminAbuseAlert then return end
+    adminAbuseWatcherStarted = true
+
+    local function fmtRem(sec)
+        local s = math.max(0, math.floor(tonumber(sec) or 0))
+        local h = math.floor(s / 3600)
+        local m = math.floor((s % 3600) / 60)
+        if h > 0 then
+            return string.format("%dh %02dm", h, m)
+        end
+        return string.format("%d:%02d", m, s % 60)
+    end
+
+    local function checkEvents(stateObj)
+        if not (alive and stateObj and stateObj.Parent) then return end
+        local raw = stateObj:GetAttribute("Events")
+        if type(raw) ~= "string" or raw == "" then return end
+        local okDec, list = pcall(HttpService.JSONDecode, HttpService, raw)
+        if not (okDec and type(list) == "table") then return end
+
+        local now = workspace:GetServerTimeNow()
+        local active = {}
+        local sigParts = {}
+        local isHigh = false
+        local isShinyOrSummon = false
+
+        for _, ev in ipairs(list) do
+            if type(ev) == "table" and type(ev.kind) == "string" and type(ev.endsAt) == "number" then
+                local startsAt = tonumber(ev.startsAt) or 0
+                if now < ev.endsAt and startsAt <= now + 5 then
+                    local label = ADMIN_ABUSE_LABELS[ev.kind] or ev.kind
+                    local rem = fmtRem(ev.endsAt - now)
+                    local mult = tonumber(ev.mult)
+                    local line
+                    if ev.kind == "FreeTraitRolls" or ev.kind == "FreeStatRolls" or not mult then
+                        line = string.format("**%s** (%s left)", label, rem)
+                    else
+                        line = string.format("**x%s %s** (%s left)", tostring(mult), label, rem)
+                    end
+                    table.insert(active, line)
+                    table.insert(sigParts, string.format("%s:%s:%d", ev.kind, tostring(mult or 1), math.floor(ev.endsAt / 60)))
+                    if ADMIN_ABUSE_HIGH_PRIORITY[ev.kind] then
+                        isHigh = true
+                    end
+                    if ev.kind == "ShinyChance" or ev.kind == "SummonLuck" then
+                        isShinyOrSummon = true
+                    end
+                end
+            end
+        end
+
+        if #active == 0 then return end
+        table.sort(sigParts)
+        local sig = table.concat(sigParts, "|")
+        if sig == lastAdminAbuseSig then return end
+        lastAdminAbuseSig = sig
+
+        logLine("ADMIN ABUSE DETECTED: " .. table.concat(active, " | "))
+        local g = (getgenv and getgenv()) or _G
+        local ping = g and (g.adminAbusePing or g.AdminAbusePing)
+        if ping == nil and isHigh then
+            ping = "@everyone"
+        end
+        sendDiscordWebhook({
+            title = isShinyOrSummon and "SHINY / SUMMON LUCK ADMIN ABUSE LIVE!" or "ADMIN ABUSE ACTIVE!",
+            color = isShinyOrSummon and 16766720 or 15844367,
+            description = table.concat(active, "\n"),
+            fields = {
+                { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
+                { name = "Action", value = isShinyOrSummon and "Open JJK Banner / Capsules NOW!" or "Global server boost active", inline = true },
+            },
+            footer = { text = "CG Extreme Auto v3.6 · AdminAbuseState Watcher" },
+            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+        }, (type(ping) == "string" and ping ~= "") and ping or nil)
+    end
+
+    local function checkAnnouncement(stateObj)
+        if not (alive and stateObj and stateObj.Parent) then return end
+        local raw = stateObj:GetAttribute("Announcement")
+        if type(raw) ~= "string" or raw == "" or raw == lastAdminAnnounceSig then return end
+        lastAdminAnnounceSig = raw
+        local okDec, tbl = pcall(HttpService.JSONDecode, HttpService, raw)
+        if not (okDec and type(tbl) == "table") then return end
+        if type(tbl.at) == "number" and (workspace:GetServerTimeNow() - tbl.at) > 60 then
+            return
+        end
+        local msg = tbl.text or tbl.message or tbl.title or tbl.name
+        if type(msg) == "string" and msg ~= "" then
+            local isGift = (tbl.kind == "gift")
+            local author = (not isGift and type(tbl.by) == "string" and tbl.by ~= "") and (" (by " .. tbl.by .. ")") or ""
+            logLine((isGift and "Admin Gift: " or "Admin Announcement: ") .. msg .. author)
+            sendDiscordWebhook({
+                title = isGift and "ADMIN GIFT RECEIVED!" or "ADMIN ANNOUNCEMENT",
+                color = isGift and 5763719 or 16755200,
+                description = msg .. author,
+                fields = {
+                    { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
+                },
+                footer = { text = "CG Extreme Auto v3.6 · AdminAbuseState Watcher" },
+                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+            })
+        end
+    end
+
+    local hookedState = nil
+    local function hookState(stateObj)
+        if not (alive and stateObj) or hookedState == stateObj then return end
+        hookedState = stateObj
+        pcall(checkEvents, stateObj)
+        trackConn(stateObj:GetAttributeChangedSignal("Events"):Connect(function()
+            pcall(checkEvents, stateObj)
+        end))
+        trackConn(stateObj:GetAttributeChangedSignal("Announcement"):Connect(function()
+            pcall(checkAnnouncement, stateObj)
+        end))
+    end
+
+    local existing = ReplicatedStorage:FindFirstChild("AdminAbuseState")
+    if existing then
+        hookState(existing)
+    end
+    trackConn(ReplicatedStorage.ChildAdded:Connect(function(child)
+        if alive and child and child.Name == "AdminAbuseState" then
+            hookState(child)
+        end
+    end))
+end
+
+-- ============================================================================
+-- 1C. AUTO-REDEEM CODES (LOBBY — VERIFIED VIA WindowManager.Windows.Codes.lua)
+-- ============================================================================
+local DEFAULT_CODES = {
+    "CullingGames",
+    "BalanceFix",
+    "Redemption",
+    "Rebirth!",
+    "Release",
+    "Release1",
+    "EarlyBird",
+    "EarlyBird1",
+    "domainexpansion",
+    "Mozking",
+    "Sebby",
+    "Phoenix",
+    "NagBlox",
+    "JonasLyz",
+    "Zillas",
+    "RlxSage",
+}
+
+local function autoRedeemCodes()
+    if not CONFIG.AutoCodes then return end
+    local events = ReplicatedStorage:FindFirstChild("Events") or ReplicatedStorage:WaitForChild("Events", 10)
+    local uiComm = events and (events:FindFirstChild("UiCommunication") or events:WaitForChild("UiCommunication", 10))
+    if not (uiComm and uiComm:IsA("RemoteEvent")) then return end
+
+    -- Read already-redeemed codes from DataAccessAPIClient profile so we never waste time re-sending them
+    local redeemedSet = {}
+    local libs = ReplicatedStorage:FindFirstChild("Libs")
+    local dataClient = safeRequire(libs and libs:FindFirstChild("DataAccessAPIClient"))
+    local prof = nil
+    if dataClient and type(dataClient.GetAPI) == "function" then
+        local okApi, api = pcall(function() return dataClient:GetAPI() end)
+        if okApi and api and type(api.GetLocalProfileClass) == "function" then
+            local okProf, p = pcall(function() return api:GetLocalProfileClass() end)
+            if okProf and p and type(p.GetField) == "function" then
+                prof = p
+                local okR, rList = pcall(function() return p:GetField("RedeemedCodes") end)
+                if okR and type(rList) == "table" then
+                    for _, c in pairs(rList) do
+                        if type(c) == "string" then
+                            redeemedSet[string.lower(c)] = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Build merged deduplicated list: DEFAULT_CODES + optional getgenv().codes
+    local queue = {}
+    local seen = {}
+    local function addCode(c)
+        if type(c) ~= "string" then return end
+        local trimmed = string.match(c, "^%s*(.-)%s*$")
+        if not trimmed or trimmed == "" then return end
+        local low = string.lower(trimmed)
+        if seen[low] then return end
+        seen[low] = true
+        if not redeemedSet[low] then
+            table.insert(queue, trimmed)
+        end
+    end
+    for _, c in ipairs(DEFAULT_CODES) do
+        addCode(c)
+    end
+    local g = (getgenv and getgenv()) or _G
+    local userCodes = g and (g.codes or g.Codes)
+    if type(userCodes) == "table" then
+        for _, c in ipairs(userCodes) do
+            addCode(c)
+        end
+    end
+
+    if #queue == 0 then
+        logLine("AutoCodes: all codes already redeemed")
+        return
+    end
+
+    local beforeCnt = 0
+    for _ in pairs(redeemedSet) do beforeCnt = beforeCnt + 1 end
+
+    logLine(string.format("AutoCodes: trying %d unredeemed codes...", #queue))
+    for i, code in ipairs(queue) do
+        if not alive then break end
+        -- Respect exact game cooldown attribute checked in WindowManager.Windows.Codes.lua
+        local cdEnd = os.clock() + 3.5
+        while alive and LocalPlayer:GetAttribute("CodeRedeemCooldown") and os.clock() < cdEnd do
+            task.wait(0.15)
+        end
+        pcall(function()
+            uiComm:FireServer("Codes/RedeemCode", code)
+        end)
+        task.wait(0.65)
+        if i % 4 == 0 then
+            task.wait(0.35)
+        end
+    end
+
+    -- Check how many actually succeeded
+    local afterCnt = beforeCnt
+    if prof then
+        task.wait(0.6)
+        local okR, rList = pcall(function() return prof:GetField("RedeemedCodes") end)
+        if okR and type(rList) == "table" then
+            afterCnt = 0
+            for _ in pairs(rList) do afterCnt = afterCnt + 1 end
+        end
+    end
+    local claimed = math.max(0, afterCnt - beforeCnt)
+    logLine(string.format("AutoCodes: done — claimed %d new codes (total redeemed: %d)", claimed, afterCnt))
 end
 
 -- Anti-AFK
@@ -596,7 +876,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v3.5 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v3.6 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -693,6 +973,7 @@ local function buildHud(modeLabel)
     if CONFIG.LowRamMode then
         startLowRamGuard()
     end
+    startAdminAbuseWatcher()
     start3dGcPulseLoop()
     if CONFIG.Disable3DRender then
         setBlackoutVisible(true)
@@ -720,7 +1001,8 @@ local function runLobby()
     -- Wait for DataAccessAPIClient profile to be ready before applying settings
     task.wait(2.0)
     applyGameSettings(false)
-    task.wait(0.8)
+    pcall(autoRedeemCodes)
+    task.wait(0.6)
 
     local cgFolder = ReplicatedStorage:WaitForChild("CullingGames", 20)
     local cgRemotes = cgFolder and cgFolder:WaitForChild("Remotes", 15)
@@ -1248,7 +1530,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v3.5 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v3.6 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end)
