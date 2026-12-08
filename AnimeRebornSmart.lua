@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.7
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.8
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -53,7 +53,7 @@ local CONFIG = {
     GreedyHpThreshold = 55, -- BaseHP >= 55 allows fast Speedwagon max-rush (1 normal leak = only 5 HP!)
     ChaosCapMidWave = 60, -- Gear 2 (W60-W100): smooth ChaosEnemyCap 100 -> 60 (fast Chaos, no 100-mob overflow!)
     Safe2xWave = 999, -- Full Chaos all the way to W100 when healthy! (Set e.g. 75 if you ever want forced 2x late)
-    Emergency2xHp = tonumber(env.emergency2xHp) or 30, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed ONLY if BaseHP <= 30 on W50+!
+    Emergency2xHp = tonumber(env.emergency2xHp) or 45, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed ONLY if BaseHP <= 45 on W50+!
     AutoCodes = (env.autoCodes ~= false and env.AutoCodes ~= false),
     AdminAbuseAlert = (env.adminAbuseAlert ~= false and env.AdminAbuseAlert ~= false),
     AutoSummonOnAbuse = (env.autoSummonOnAbuse ~= false and env.AutoSummonOnAbuse ~= false),
@@ -73,6 +73,7 @@ end
 
 local LOBBY_PLACE_ID = 17046374415
 local MATCH_PLACE_ID = 87213590469285
+local AFK_PLACE_IDS = { [72761785039317] = true, [110856386419404] = true }
 
 -- Wait for game load cleanly (safe for Delta autoexec)
 if not game:IsLoaded() then
@@ -194,34 +195,39 @@ local function getHttpRequestFn()
     return nil
 end
 
-local function sendDiscordWebhook(embed, contentText)
+local function sendDiscordWebhookSync(embed, contentText)
     local url = getWebhookUrl()
-    if not url then return end
+    if not url then return false end
     local reqFn = getHttpRequestFn()
     if not reqFn then
         logLine("Webhook skipped: executor has no HTTP request function")
-        return
+        return false
     end
-    task.spawn(function()
-        local payload = {
-            username = "CG Extreme Auto v3.7",
-            embeds = { embed },
-        }
-        if type(contentText) == "string" and contentText ~= "" then
-            payload.content = contentText
-        end
-        local okEnc, body = pcall(HttpService.JSONEncode, HttpService, payload)
-        if not okEnc or type(body) ~= "string" then return end
-        local okReq, res = pcall(reqFn, {
-            Url = url,
-            Method = "POST",
-            Headers = { ["Content-Type"] = "application/json" },
-            Body = body,
-        })
-        if not okReq then
-            logLine("Webhook error: " .. tostring(res))
-        end
-    end)
+    local payload = {
+        username = "CG Extreme Auto v3.8",
+        embeds = { embed },
+    }
+    if type(contentText) == "string" and contentText ~= "" then
+        payload.content = contentText
+    end
+    local okEnc, body = pcall(HttpService.JSONEncode, HttpService, payload)
+    if not okEnc or type(body) ~= "string" then return false end
+    local okReq, res = pcall(reqFn, {
+        Url = url,
+        Method = "POST",
+        Headers = { ["Content-Type"] = "application/json" },
+        Body = body,
+    })
+    if not okReq then
+        logLine("Webhook error: " .. tostring(res))
+        return false
+    end
+    return true
+end
+
+local function sendDiscordWebhook(embed, contentText)
+    if not getWebhookUrl() then return end
+    task.spawn(sendDiscordWebhookSync, embed, contentText)
 end
 
 -- ============================================================================
@@ -478,7 +484,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v3.7 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v3.8 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -506,7 +512,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v3.7 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v3.8 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -657,24 +663,125 @@ local function autoRedeemCodes()
     logLine(string.format("AutoCodes: done — claimed %d new codes (total redeemed: %d)", claimed, afterCnt))
 end
 
--- Anti-AFK
-trackConn(LocalPlayer.Idled:Connect(function()
+-- Anti-AFK + In-Game AFK Teleport Killer (kills BOTH Match 14-min AutoPlay.Idle rejoin AND Lobby 18-min IdleProcessor AFK Chamber teleport!)
+local function pulseAntiAfk()
     pcall(function()
         VirtualUser:CaptureController()
         VirtualUser:ClickButton2(Vector2.new(0, 0))
     end)
-end))
+    pcall(function()
+        local vim = game:GetService("VirtualInputManager")
+        if vim then
+            vim:SendKeyEvent(true, Enum.KeyCode.F15, false, game)
+            task.wait(0.05)
+            vim:SendKeyEvent(false, Enum.KeyCode.F15, false, game)
+        end
+    end)
+end
+
+trackConn(LocalPlayer.Idled:Connect(pulseAntiAfk))
+
+local inGameAfkKillerStarted = false
+local function startInGameAfkKiller(isMatch)
+    if inGameAfkKillerStarted then return end
+    inGameAfkKillerStarted = true
+
+    -- Periodic harmless input pulse every 3 minutes (resets Roblox 20m idle AND any InputBegan listener)
+    task.spawn(function()
+        while alive do
+            task.wait(180)
+            if alive then
+                pulseAntiAfk()
+            end
+        end
+    end)
+
+    if not isMatch then
+        -- Lobby: disable StarterPlayerScripts.IdleProcessor (otherwise teleports to AFK Chamber after 18 min!)
+        task.spawn(function()
+            local ps = LocalPlayer:FindFirstChild("PlayerScripts") or LocalPlayer:WaitForChild("PlayerScripts", 15)
+            if not ps then return end
+            local function killIdle(inst)
+                if inst and inst.Name == "IdleProcessor" then
+                    pcall(function() inst.Disabled = true end)
+                    pcall(function() inst:Destroy() end)
+                    logLine("Anti-AFK: disabled Lobby IdleProcessor (no 18m AFK Chamber teleport!)")
+                end
+            end
+            killIdle(ps:FindFirstChild("IdleProcessor"))
+            trackConn(ps.ChildAdded:Connect(killIdle))
+        end)
+    else
+        -- Match: disable SideDock.AutoPlay.Config afkRejoin (DEFAULT IS TRUE AT 14 MINUTES — was teleporting clones mid-match!)
+        local function forceDisableAfkRejoin(persistServer)
+            local ok, changed = pcall(function()
+                local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                local lgs = pg and pg:FindFirstChild("LocalGUIServices")
+                local sd = lgs and lgs:FindFirstChild("SideDock")
+                local ap = sd and sd:FindFirstChild("AutoPlay")
+                local cfgMod = ap and ap:FindFirstChild("Config")
+                if cfgMod and cfgMod:IsA("ModuleScript") then
+                    local apCfg = require(cfgMod)
+                    if type(apCfg) == "table" and type(apCfg.updateGeneral) == "function" then
+                        local cur = (type(apCfg.general) == "function") and apCfg.general() or nil
+                        if (type(cur) ~= "table") or cur.afkRejoin ~= false then
+                            apCfg.updateGeneral(function(g)
+                                g.afkRejoin = false
+                                g.arOn = 1
+                            end)
+                            return true
+                        end
+                    end
+                end
+                return false
+            end)
+            if ok and changed then
+                logLine("Anti-AFK: disabled Match AutoPlay afkRejoin (no 14m mid-match teleport!)")
+            end
+            if persistServer then
+                pcall(function()
+                    local evs = ReplicatedStorage:FindFirstChild("Events")
+                    local apPersist = evs and evs:FindFirstChild("AutoPlayPersistence")
+                    if apPersist and apPersist:IsA("RemoteFunction") then
+                        apPersist:InvokeServer("general", {
+                            afkRejoin = false,
+                            arOn = 1,
+                            amOn = 1,
+                            hideRings = true,
+                            hrOn = 1,
+                            placeFirst = false,
+                            afkMinutes = 19,
+                        })
+                    end
+                end)
+            end
+        end
+
+        task.spawn(function()
+            forceDisableAfkRejoin(true)
+            task.wait(5)
+            if alive then forceDisableAfkRejoin(true) end
+            task.wait(10)
+            if alive then forceDisableAfkRejoin(false) end
+            while alive do
+                task.wait(30)
+                if alive then forceDisableAfkRejoin(false) end
+            end
+        end)
+    end
+end
 
 -- ============================================================================
 -- 2. SETTINGS AUTO-CONFIG (VERIFIED FOR LOBBY + MATCH)
 -- ============================================================================
 local TARGET_SETTINGS = {
     -- Core gameplay automation (AutoSpeed2x MUST be false for AutoChaos/ChaosMode!)
+    -- AutoReplay MUST be false so OUR script sends the Discord webhook synchronously BEFORE voting Restart!
     AutoSpeed2x = false,
     ChaosMode = true,
     AutoChaos = true,
     ChaosEnemyCap = 100,
-    AutoReplay = true,
+    AutoReplay = false,
     AutoSkip = true,
     AutoStart = true,
     SkipEndRewards = true,
@@ -771,7 +878,7 @@ local function applyGameSettings(isMatch)
                     AutoChaos = true,
                     AutoSkip = true,
                     AutoSkipBeforeChaos = true,
-                    AutoReplay = true,
+                    AutoReplay = false,
                     AutoStart = true,
                     ChaosEnemyCap = 100,
                 })
@@ -1048,7 +1155,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v3.7 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v3.8 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1391,7 +1498,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v3.7 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v3.8 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1404,7 +1511,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v3.7 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v3.8 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1417,7 +1524,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v3.7 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v3.8 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1614,7 +1721,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v3.7 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v3.8 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -1622,6 +1729,7 @@ end
 
 local function runLobby()
     buildHud("LOBBY")
+    startInGameAfkKiller(false)
     logLine("Lobby detected — configuring settings & entering Culling Games (" .. CONFIG.Difficulty .. ")")
 
     -- Wait for DataAccessAPIClient profile to be ready before applying settings
@@ -1958,6 +2066,7 @@ end
 -- ============================================================================
 local function runMatch()
     buildHud("MATCH")
+    startInGameAfkKiller(true)
     logLine("Match detected — initializing Culling Games Extreme solver...")
 
     -- Load core game modules safely
@@ -1994,6 +2103,8 @@ local function runMatch()
     local lossesCount = 0
     local lastResultStr = "-"
     local matchFinishedHandled = false
+    local webhookSentForRun = false
+    local matchFinishedAt = 0
     local lastWaveSeen = 0
     local badSpots = {} -- ["rx:rz"] = expireClock
     local lastActionCooldowns = {}
@@ -2015,6 +2126,8 @@ local function runMatch()
 
     local function resetRunState()
         matchFinishedHandled = false
+        webhookSentForRun = false
+        matchFinishedAt = 0
         table.clear(badSpots)
         table.clear(lastActionCooldowns)
         table.clear(localTraitLock)
@@ -2148,17 +2261,23 @@ local function runMatch()
                 )
             end
 
-            -- Send Discord webhook report (wait 0.8s so DataAPIReplicator updates Currencies/Inventory after EndGame!)
+            -- Send Discord webhook report SYNCHRONOUSLY before voting Restart so 100% of webhooks deliver before any reset/teleport!
             local boardText = table.concat(uSummary, " · ")
             if #boardText > 950 then
                 boardText = string.sub(boardText, 1, 947) .. "..."
             end
             local snapGear, snapOrbs = speedGear, totalOrbsSpent
             local snapWins, snapLosses, snapWr, snapRun = winsCount, lossesCount, wrPct, runNumber
+
+            matchFinishedHandled = true
+            webhookSentForRun = false
+            matchFinishedAt = os.clock()
+
             task.spawn(function()
-                task.wait(0.8)
+                -- Brief wait for DataAPIReplicator to sync newly awarded Cursed Coins & JJK Capsules
+                task.wait(0.35)
                 local balText = readCurrentBalanceText() or "Unavailable"
-                sendDiscordWebhook({
+                pcall(sendDiscordWebhookSync, {
                     title = won and "Culling Games Extreme — VICTORY" or ("Culling Games Extreme — DEFEAT (W" .. tostring(w) .. ")"),
                     color = won and 3066993 or 15158332,
                     fields = {
@@ -2170,25 +2289,21 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v3.7 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v3.8 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
-            end)
+                webhookSentForRun = true
 
-            matchFinishedHandled = true
-            if CONFIG.Enabled and voteEvent then
-                task.delay(1.8, function()
-                    if alive and CONFIG.Enabled then
-                        local leaveReason = shouldAutoSummonNow(true)
-                        if leaveReason then
-                            requestLobbyEscape(leaveReason)
-                        else
-                            logLine("Sending GameFinish -> Restart (AutoRetry backup)")
-                            pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
-                        end
+                if alive and CONFIG.Enabled then
+                    local leaveReason = shouldAutoSummonNow(true)
+                    if leaveReason then
+                        requestLobbyEscape(leaveReason)
+                    elseif voteEvent then
+                        logLine("Webhook delivered -> voting GameFinish Restart")
+                        pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
                     end
-                end)
-            end
+                end
+            end)
         end))
     end
 
@@ -3947,9 +4062,18 @@ local function runMatch()
                     pcall(function() Packets.SkipVoteRequest:Fire(true) end)
                 end
 
-                -- Auto-retry backup if GameFinished == true
-                if finished and voteEvent and canAct("endRetry", 4.0) then
-                    pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
+                -- Auto-retry backup if GameFinished == true (ONLY after EndGame webhook has delivered, or 4.5s timeout!)
+                if finished and voteEvent and (webhookSentForRun or (matchFinishedAt > 0 and os.clock() - matchFinishedAt >= 4.5) or (not matchFinishedHandled)) and canAct("endRetry", 4.0) then
+                    if not matchFinishedHandled then
+                        -- Give EndGame.OnClientEvent up to 1.5s to fire before fallback Restart
+                        if matchFinishedAt == 0 then
+                            matchFinishedAt = os.clock()
+                        elseif os.clock() - matchFinishedAt >= 1.5 then
+                            pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
+                        end
+                    else
+                        pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
+                    end
                 end
 
                 if not finished then
@@ -3982,8 +4106,29 @@ local function runMatch()
 end
 
 -- ============================================================================
--- 11. ENTRYPOINT DISPATCH (LOBBY vs MATCH)
+-- 11. ENTRYPOINT DISPATCH (AFK CHAMBER ESCAPE / LOBBY / MATCH)
 -- ============================================================================
+if AFK_PLACE_IDS[game.PlaceId] then
+    buildHud("AFK->LOBBY")
+    logLine("AFK Chamber detected (" .. tostring(game.PlaceId) .. ") -> teleporting back to Lobby!")
+    updateHud("Detected AFK Chamber!\nTeleporting back to Lobby...")
+    local tpSvc = game:GetService("TeleportService")
+    while alive do
+        pcall(function()
+            local evs = ReplicatedStorage:FindFirstChild("Events")
+            local lobbyTp = evs and evs:FindFirstChild("LobbyTeleport")
+            if lobbyTp and lobbyTp:IsA("RemoteEvent") then
+                lobbyTp:FireServer("request")
+            end
+        end)
+        pcall(function()
+            tpSvc:Teleport(LOBBY_PLACE_ID, LocalPlayer)
+        end)
+        task.wait(8.0)
+    end
+    return
+end
+
 local isLobbyVal = ReplicatedStorage:WaitForChild("IsLobby", 15)
 local isLobby = false
 if isLobbyVal and isLobbyVal:IsA("BoolValue") then
