@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.6
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.7
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -9,7 +9,9 @@
         -- getgenv().lowRam = true             -- Enables AssetWarmupOff + ViewportFrame killer + Workspace visual stripper even with 3D ON
         -- getgenv().autoCodes = true          -- Auto-redeems active codes in Lobby (skips already redeemed via RedeemedCodes!)
         -- getgenv().codes = { "ExtraCode" }   -- Optional extra codes to auto-redeem in addition to built-in active list
-        -- getgenv().adminAbusePing = "@everyone" -- Optional ping string for Admin Abuse Shiny/Summon Luck webhook alerts ("" to mute ping)
+        -- getgenv().autoSummonOnAbuse = true  -- Auto-escapes Match -> Lobby & opens JJK Banner (50x) + Capsules (50x) during ShinyChance Admin Abuse!
+        -- getgenv().summonNow = false         -- Set true to immediately summon all Cursed Coins + JJK Capsules on all clones right now
+        -- getgenv().adminAbusePing = "@everyone" -- Optional ping string for Admin Abuse & Shiny Yuta jackpot alerts ("" to mute ping)
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
@@ -54,6 +56,10 @@ local CONFIG = {
     Emergency2xHp = tonumber(env.emergency2xHp) or 30, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed ONLY if BaseHP <= 30 on W50+!
     AutoCodes = (env.autoCodes ~= false and env.AutoCodes ~= false),
     AdminAbuseAlert = (env.adminAbuseAlert ~= false and env.AdminAbuseAlert ~= false),
+    AutoSummonOnAbuse = (env.autoSummonOnAbuse ~= false and env.AutoSummonOnAbuse ~= false),
+    SummonNow = (env.summonNow == true or env.SummonNow == true),
+    SummonMinCoins = tonumber(env.summonMinCoins) or 2000, -- Min Cursed Coins to abort a Match for Admin Abuse (10 pulls)
+    SummonMinCapsules = tonumber(env.summonMinCapsules) or 1,
     TickInterval = 0.18, -- Turbo speedrun tick
 }
 
@@ -194,7 +200,7 @@ local function sendDiscordWebhook(embed, contentText)
     end
     task.spawn(function()
         local payload = {
-            username = "CG Extreme Auto v3.6",
+            username = "CG Extreme Auto v3.7",
             embeds = { embed },
         }
         if type(contentText) == "string" and contentText ~= "" then
@@ -240,9 +246,132 @@ local ADMIN_ABUSE_HIGH_PRIORITY = {
 local adminAbuseWatcherStarted = false
 local lastAdminAbuseSig = ""
 local lastAdminAnnounceSig = ""
+local adminAbuseShinyActive = false
+local adminAbuseShinyMult = 1
+local adminAbuseShinyEndsAt = 0
+local manualSummonActive = false
+local manualSummonConsumed = false
+local isLobbyPlace = false
+local lastLobbyEscapeAt = 0
+
+local function fmtShortNum(n)
+    local num = tonumber(n) or 0
+    if num >= 1000000 then
+        return string.format("%.2fM", num / 1000000)
+    elseif num >= 1000 then
+        return string.format("%.1fK", num / 1000)
+    end
+    return tostring(math.floor(num))
+end
+
+local function getLocalProfile()
+    local libs = ReplicatedStorage:FindFirstChild("Libs")
+    local dataClient = safeRequire(libs and libs:FindFirstChild("DataAccessAPIClient"))
+    if not (dataClient and type(dataClient.GetAPI) == "function") then return nil end
+    local okApi, api = pcall(function() return dataClient:GetAPI() end)
+    if not (okApi and api and type(api.GetLocalProfileClass) == "function") then return nil end
+    local okProf, prof = pcall(function() return api:GetLocalProfileClass() end)
+    if okProf and prof and type(prof.GetField) == "function" then
+        return prof
+    end
+    return nil
+end
+
+local function getJjkBalance(prof)
+    prof = prof or getLocalProfile()
+    if not prof then return 0, 0, nil, 0, 0 end
+    local coins = 0
+    local okC, cur = pcall(function() return prof:GetField("Currencies") end)
+    if okC and type(cur) == "table" then
+        coins = tonumber(cur["Cursed Coin"]) or 0
+    end
+    local capsules = 0
+    local capUUID = nil
+    local unitCount = 0
+    local maxStorage = 100
+    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
+    if okI and type(inv) == "table" then
+        if type(inv.Items) == "table" then
+            for uuid, it in pairs(inv.Items) do
+                if type(it) == "table" and it.Name == "JJK Capsule" then
+                    local cnt = tonumber(it.Count) or 0
+                    if cnt > 0 then
+                        capsules = capsules + cnt
+                        if not capUUID then
+                            capUUID = uuid
+                        end
+                    end
+                end
+            end
+        end
+        if type(inv.Units) == "table" then
+            for _ in pairs(inv.Units) do
+                unitCount = unitCount + 1
+            end
+        end
+        maxStorage = tonumber(inv.MaxUnitStorage) or 100
+    end
+    return coins, capsules, capUUID, unitCount, maxStorage
+end
+
+local function getJjkPity(prof)
+    prof = prof or getLocalProfile()
+    if not prof then return 0, 0 end
+    local okS, sd = pcall(function() return prof:GetField("SummoningData") end)
+    if okS and type(sd) == "table" then
+        return tonumber(sd.JJKYutaPity) or 0, tonumber(sd.JJKGetoPity) or 0
+    end
+    return 0, 0
+end
+
+local function isShinyAbuseActive()
+    if not adminAbuseShinyActive then return false end
+    local okNow, now = pcall(function() return workspace:GetServerTimeNow() end)
+    if not okNow or type(now) ~= "number" then return false end
+    if now >= (adminAbuseShinyEndsAt - 3) then
+        adminAbuseShinyActive = false
+        adminAbuseShinyMult = 1
+        return false
+    end
+    return true
+end
+
+local function shouldAutoSummonNow(inMatch)
+    local reason = nil
+    if CONFIG.AutoSummonOnAbuse and isShinyAbuseActive() then
+        reason = "abuse"
+    elseif manualSummonActive or (CONFIG.SummonNow and not manualSummonConsumed) then
+        reason = "manual"
+    end
+    if not reason then
+        return nil
+    end
+    local coins, capsules = getJjkBalance()
+    local minCoins = inMatch and math.max(200, CONFIG.SummonMinCoins) or 200
+    local minCaps = inMatch and math.max(1, CONFIG.SummonMinCapsules) or 1
+    if (coins >= minCoins) or (capsules >= minCaps) then
+        return reason
+    end
+    return nil
+end
+
+local function requestLobbyEscape(reason)
+    if isLobbyPlace then return false end
+    local now = os.clock()
+    if now - lastLobbyEscapeAt < 6.0 then return false end
+    lastLobbyEscapeAt = now
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local lobbyTp = events and events:FindFirstChild("LobbyTeleport")
+    if lobbyTp and lobbyTp:IsA("RemoteEvent") then
+        logLine("AutoSummon (" .. tostring(reason) .. "): firing LobbyTeleport -> returning to Lobby NOW!")
+        pcall(function() lobbyTp:FireServer("request") end)
+        return true
+    end
+    return false
+end
 
 local function startAdminAbuseWatcher()
-    if adminAbuseWatcherStarted or not CONFIG.AdminAbuseAlert then return end
+    if adminAbuseWatcherStarted then return end
     adminAbuseWatcherStarted = true
 
     local function fmtRem(sec)
@@ -258,7 +387,12 @@ local function startAdminAbuseWatcher()
     local function checkEvents(stateObj)
         if not (alive and stateObj and stateObj.Parent) then return end
         local raw = stateObj:GetAttribute("Events")
-        if type(raw) ~= "string" or raw == "" then return end
+        if type(raw) ~= "string" or raw == "" then
+            adminAbuseShinyActive = false
+            adminAbuseShinyMult = 1
+            adminAbuseShinyEndsAt = 0
+            return
+        end
         local okDec, list = pcall(HttpService.JSONDecode, HttpService, raw)
         if not (okDec and type(list) == "table") then return end
 
@@ -267,6 +401,9 @@ local function startAdminAbuseWatcher()
         local sigParts = {}
         local isHigh = false
         local isShinyOrSummon = false
+        local foundShiny = false
+        local bestShinyMult = 1
+        local bestShinyEnd = 0
 
         for _, ev in ipairs(list) do
             if type(ev) == "table" and type(ev.kind) == "string" and type(ev.endsAt) == "number" then
@@ -289,8 +426,25 @@ local function startAdminAbuseWatcher()
                     if ev.kind == "ShinyChance" or ev.kind == "SummonLuck" then
                         isShinyOrSummon = true
                     end
+                    if ev.kind == "ShinyChance" then
+                        foundShiny = true
+                        if mult and mult > bestShinyMult then
+                            bestShinyMult = mult
+                        end
+                        if ev.endsAt > bestShinyEnd then
+                            bestShinyEnd = ev.endsAt
+                        end
+                    end
                 end
             end
+        end
+
+        adminAbuseShinyActive = foundShiny
+        adminAbuseShinyMult = foundShiny and bestShinyMult or 1
+        adminAbuseShinyEndsAt = foundShiny and bestShinyEnd or 0
+
+        if foundShiny and (not isLobbyPlace) and CONFIG.Enabled and shouldAutoSummonNow(true) then
+            requestLobbyEscape("abuse")
         end
 
         if #active == 0 then return end
@@ -300,10 +454,17 @@ local function startAdminAbuseWatcher()
         lastAdminAbuseSig = sig
 
         logLine("ADMIN ABUSE DETECTED: " .. table.concat(active, " | "))
+        if not CONFIG.AdminAbuseAlert then return end
         local g = (getgenv and getgenv()) or _G
         local ping = g and (g.adminAbusePing or g.AdminAbusePing)
         if ping == nil and isHigh then
             ping = "@everyone"
+        end
+        local actionText = "Global server boost active"
+        if foundShiny and CONFIG.AutoSummonOnAbuse then
+            actionText = "Auto-Summon JJK ENGAGED (50x Coins + Capsules)!"
+        elseif isShinyOrSummon then
+            actionText = "Open JJK Banner / Capsules NOW!"
         end
         sendDiscordWebhook({
             title = isShinyOrSummon and "SHINY / SUMMON LUCK ADMIN ABUSE LIVE!" or "ADMIN ABUSE ACTIVE!",
@@ -311,9 +472,9 @@ local function startAdminAbuseWatcher()
             description = table.concat(active, "\n"),
             fields = {
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
-                { name = "Action", value = isShinyOrSummon and "Open JJK Banner / Capsules NOW!" or "Global server boost active", inline = true },
+                { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v3.6 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v3.7 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -333,16 +494,18 @@ local function startAdminAbuseWatcher()
             local isGift = (tbl.kind == "gift")
             local author = (not isGift and type(tbl.by) == "string" and tbl.by ~= "") and (" (by " .. tbl.by .. ")") or ""
             logLine((isGift and "Admin Gift: " or "Admin Announcement: ") .. msg .. author)
-            sendDiscordWebhook({
-                title = isGift and "ADMIN GIFT RECEIVED!" or "ADMIN ANNOUNCEMENT",
-                color = isGift and 5763719 or 16755200,
-                description = msg .. author,
-                fields = {
-                    { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-                },
-                footer = { text = "CG Extreme Auto v3.6 · AdminAbuseState Watcher" },
-                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-            })
+            if CONFIG.AdminAbuseAlert then
+                sendDiscordWebhook({
+                    title = isGift and "ADMIN GIFT RECEIVED!" or "ADMIN ANNOUNCEMENT",
+                    color = isGift and 5763719 or 16755200,
+                    description = msg .. author,
+                    fields = {
+                        { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
+                    },
+                    footer = { text = "CG Extreme Auto v3.7 · AdminAbuseState Watcher" },
+                    timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                })
+            end
         end
     end
 
@@ -848,9 +1011,10 @@ local function buildHud(modeLabel)
     sg.Parent = parentGui
     hudGui = sg
 
+    local isLobbyHud = (modeLabel == "LOBBY")
     local main = Instance.new("Frame")
     main.Name = "Panel"
-    main.Size = UDim2.fromOffset(235, 134)
+    main.Size = UDim2.fromOffset(235, isLobbyHud and 164 or 134)
     main.Position = UDim2.new(1, -248, 0, 56)
     main.BackgroundColor3 = Color3.fromRGB(16, 16, 24)
     main.BackgroundTransparency = 0.14
@@ -876,7 +1040,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v3.6 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v3.7 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -970,6 +1134,31 @@ local function buildHud(modeLabel)
         miniBtn.Visible = false
     end))
 
+    if isLobbyHud then
+        local sumBtn = Instance.new("TextButton")
+        sumBtn.Size = UDim2.fromOffset(219, 24)
+        sumBtn.Position = UDim2.fromOffset(8, 133)
+        sumBtn.BackgroundColor3 = manualSummonActive and Color3.fromRGB(190, 130, 35) or Color3.fromRGB(78, 52, 135)
+        sumBtn.Font = Enum.Font.GothamBold
+        sumBtn.TextSize = 11
+        sumBtn.TextColor3 = Color3.new(1, 1, 1)
+        sumBtn.Text = manualSummonActive and "SUMMON JJK: ON (STOP)" or "SUMMON JJK NOW"
+        sumBtn.BorderSizePixel = 0
+        sumBtn.Parent = main
+        local sc = Instance.new("UICorner")
+        sc.CornerRadius = UDim.new(0, 6)
+        sc.Parent = sumBtn
+        hudRefs.summonBtn = sumBtn
+        trackConn(sumBtn.Activated:Connect(function()
+            manualSummonActive = not manualSummonActive
+            if manualSummonActive then
+                manualSummonConsumed = false
+            end
+            sumBtn.Text = manualSummonActive and "SUMMON JJK: ON (STOP)" or "SUMMON JJK NOW"
+            sumBtn.BackgroundColor3 = manualSummonActive and Color3.fromRGB(190, 130, 35) or Color3.fromRGB(78, 52, 135)
+        end))
+    end
+
     if CONFIG.LowRamMode then
         startLowRamGuard()
     end
@@ -994,6 +1183,435 @@ end
 -- ============================================================================
 -- 4. LOBBY MODULE (PlaceId 17046374415 / ReplicatedStorage.IsLobby == true)
 -- ============================================================================
+local JJK_UNIT_RARITIES = {
+    ["Takuma"] = "Rare",
+    ["Inumaki"] = "Epic",
+    ["Maki"] = "Legendary",
+    ["Megumi"] = "Mythical",
+    ["Nobara"] = "Mythical",
+    ["Itadori"] = "Mythical",
+    ["Todo"] = "Mythical",
+    ["Gojo [Base]"] = "Mythical",
+    ["Geto"] = "Secret",
+    ["Yuta"] = "Exclusive",
+}
+
+local function runJjkAutoSummon(reason)
+    local prof = getLocalProfile()
+    if not prof then return end
+
+    local events = ReplicatedStorage:FindFirstChild("Events") or ReplicatedStorage:WaitForChild("Events", 10)
+    local sumFolder = events and (events:FindFirstChild("Summoning") or events:WaitForChild("Summoning", 10))
+    local summonEvent = sumFolder and sumFolder:FindFirstChild("SummonEvent")
+    local summonFunc = sumFolder and sumFolder:FindFirstChild("SummonFunction")
+    local useItemRemote = events and events:FindFirstChild("UseItem")
+    local unitActionsRemote = events and events:FindFirstChild("UnitActions")
+    local settingsEvent = events and events:FindFirstChild("SettingsEvent")
+    if not (summonEvent and summonEvent:IsA("RemoteEvent")) then return end
+
+    local libs = ReplicatedStorage:FindFirstChild("Libs")
+    local regApi = safeRequire(libs and libs:FindFirstChild("RegistryAPI"))
+    local unitsReg = (type(regApi) == "table" and type(regApi.registry) == "table") and regApi.registry.Units or nil
+
+    local function getUnitRarity(unitName)
+        if type(unitName) ~= "string" then return nil end
+        if JJK_UNIT_RARITIES[unitName] then
+            return JJK_UNIT_RARITIES[unitName]
+        end
+        if type(unitsReg) == "table" then
+            local rec = unitsReg[unitName]
+            if type(rec) == "table" and type(rec.configuration) == "table" and type(rec.configuration.Rarity) == "string" then
+                return rec.configuration.Rarity
+            end
+        end
+        return nil
+    end
+
+    local function isKeptUnit(unitName, isShiny)
+        if unitName == "Yuta" or unitName == "Geto" then return true end
+        local r = getUnitRarity(unitName)
+        if r == "Exclusive" or r == "Secret" then return true end
+        if isShiny and r == "Mythical" then return true end
+        return false
+    end
+
+    local function isSellableJunk(unitName, isShiny)
+        if isKeptUnit(unitName, isShiny) then return false end
+        local r = getUnitRarity(unitName)
+        if r == "Rare" or r == "Epic" or r == "Legendary" then
+            return true
+        end
+        if r == "Mythical" and (not isShiny) then
+            return true
+        end
+        return false
+    end
+
+    logLine("AutoSummon JJK starting (" .. tostring(reason) .. ") — configuring x50 InstantSummon + AutoSell...")
+    updateHud("AUTO-SUMMON JJK [" .. string.upper(tostring(reason)) .. "]\nConfiguring x50 + AutoSell...")
+
+    -- 1. Enable SummonMax (50x), InstantSummon (skip reveal), SummonAnimation = false
+    if settingsEvent and settingsEvent:IsA("RemoteEvent") then
+        local clientSettings = safeRequire(libs and libs:FindFirstChild("ClientSettings"))
+        local payload = {}
+        if type(clientSettings) == "table" then
+            for k, v in pairs(clientSettings) do
+                payload[k] = v
+            end
+            clientSettings.SummonMax = true
+            clientSettings.InstantSummon = true
+            clientSettings.SummonAnimation = false
+        end
+        payload.SummonMax = true
+        payload.InstantSummon = true
+        payload.SummonAnimation = false
+        pcall(function() settingsEvent:FireServer(payload) end)
+        task.wait(0.35)
+    end
+
+    -- 2. Configure exact JJK Banner Auto-Sell:
+    --    Normal: Rare/Epic/Legendary/Mythical = ON
+    --    Shiny:  Rare/Epic/Legendary = ON, Mythical = OFF (keep Shiny Mythical+ / Geto / Yuta!)
+    if summonFunc and summonFunc:IsA("RemoteFunction") then
+        local okS, st = pcall(function() return prof:GetField("Settings") end)
+        local jjkAs = (okS and type(st) == "table" and type(st.BannerAutoSell) == "table" and type(st.BannerAutoSell.JJK) == "table") and st.BannerAutoSell.JJK or nil
+        local function hasInArr(arr, val)
+            if type(arr) ~= "table" then return false end
+            for _, v in ipairs(arr) do
+                if v == val then return true end
+            end
+            return false
+        end
+        local desired = {
+            Units = { Rare = true, Epic = true, Legendary = true, Mythical = true },
+            Shiny = { Rare = true, Epic = true, Legendary = true, Mythical = false },
+        }
+        for _, kind in ipairs({ "Units", "Shiny" }) do
+            local curArr = jjkAs and jjkAs[kind] or nil
+            for _, rarity in ipairs({ "Rare", "Epic", "Legendary", "Mythical" }) do
+                local curOn = hasInArr(curArr, rarity)
+                local wantOn = desired[kind][rarity]
+                if curOn ~= wantOn then
+                    local okT, res = pcall(function()
+                        return summonFunc:InvokeServer("ToggleBannerAutoSell", "JJK", kind, rarity)
+                    end)
+                    if okT and type(res) == "boolean" and res ~= wantOn then
+                        pcall(function()
+                            summonFunc:InvokeServer("ToggleBannerAutoSell", "JJK", kind, rarity)
+                        end)
+                    end
+                    task.wait(0.12)
+                end
+            end
+        end
+
+        -- Also enable JJKCapsuleAutoSell for Rare/Epic/Legendary
+        local capAs = (okS and type(st) == "table" and type(st.JJKCapsuleAutoSell) == "table") and st.JJKCapsuleAutoSell or nil
+        for _, rarity in ipairs({ "Rare", "Epic", "Legendary" }) do
+            if not hasInArr(capAs, rarity) then
+                local okT, res = pcall(function()
+                    return summonFunc:InvokeServer("ToggleJJKCapsuleAutoSell", rarity)
+                end)
+                if okT and type(res) == "boolean" and res == false then
+                    pcall(function()
+                        summonFunc:InvokeServer("ToggleJJKCapsuleAutoSell", rarity)
+                    end)
+                end
+                task.wait(0.12)
+            end
+        end
+    end
+
+    -- 3. Snapshot ALL pre-existing unit UUIDs so we NEVER sell anything the user already owned!
+    local preSessionUUIDs = {}
+    local seenUUIDs = {}
+    local okInv0, inv0 = pcall(function() return prof:GetField("Inventory") end)
+    if okInv0 and type(inv0) == "table" and type(inv0.Units) == "table" then
+        for uuid in pairs(inv0.Units) do
+            preSessionUUIDs[uuid] = true
+            seenUUIDs[uuid] = true
+        end
+    end
+
+    local totalCoinPulls = 0
+    local totalCapPulls = 0
+    local keptYutaShiny = 0
+    local keptYuta = 0
+    local keptGetoShiny = 0
+    local keptGeto = 0
+    local keptShinyMythics = {}
+    local keptShinyMythicCount = 0
+
+    local function getPingText()
+        local g = (getgenv and getgenv()) or _G
+        local ping = g and (g.adminAbusePing or g.AdminAbusePing)
+        if ping == nil then ping = "@everyone" end
+        return (type(ping) == "string" and ping ~= "") and ping or nil
+    end
+
+    local function processNewUnitsAndClean(forceClean)
+        local okI, inv = pcall(function() return prof:GetField("Inventory") end)
+        if not (okI and type(inv) == "table" and type(inv.Units) == "table") then return end
+
+        local equipped = {}
+        local okSb, sb = pcall(function() return prof:GetField("Slotbar") end)
+        if okSb and type(sb) == "table" then
+            for _, slot in pairs(sb) do
+                if type(slot) == "table" and type(slot.UUID) == "string" and slot.UUID ~= "" then
+                    equipped[slot.UUID] = true
+                end
+            end
+        end
+
+        local junkBatch = {}
+        for uuid, u in pairs(inv.Units) do
+            if type(u) == "table" and not preSessionUUIDs[uuid] then
+                local uName = tostring(u.UnitName or "?")
+                local isShiny = (u.Shiny == true)
+                local isNew = (not seenUUIDs[uuid])
+                if isNew then
+                    seenUUIDs[uuid] = true
+                    if isKeptUnit(uName, isShiny) then
+                        if uName == "Yuta" and isShiny then
+                            keptYutaShiny = keptYutaShiny + 1
+                            logLine("!!! JACKPOT: PULLED SHINY YUTA !!!")
+                            sendDiscordWebhook({
+                                title = "JACKPOT!! SHINY YUTA PULLED!!",
+                                color = 16766720,
+                                description = string.format("**%s** just pulled **SHINY YUTA**!", tostring(LocalPlayer.Name)),
+                                fields = {
+                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
+                                    { name = "Mode", value = tostring(reason), inline = true },
+                                },
+                                footer = { text = "CG Extreme Auto v3.7 · Auto-Summon JJK" },
+                                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                            }, getPingText())
+                        elseif uName == "Yuta" then
+                            keptYuta = keptYuta + 1
+                            logLine("PULLED YUTA! (Normal)")
+                            sendDiscordWebhook({
+                                title = "YUTA PULLED!",
+                                color = 10275071,
+                                description = string.format("**%s** pulled **Yuta** (Normal).", tostring(LocalPlayer.Name)),
+                                fields = {
+                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
+                                },
+                                footer = { text = "CG Extreme Auto v3.7 · Auto-Summon JJK" },
+                                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                            })
+                        elseif uName == "Geto" and isShiny then
+                            keptGetoShiny = keptGetoShiny + 1
+                            logLine("!!! JACKPOT: PULLED SHINY GETO !!!")
+                            sendDiscordWebhook({
+                                title = "JACKPOT!! SHINY GETO PULLED!!",
+                                color = 13408767,
+                                description = string.format("**%s** pulled **SHINY GETO**!", tostring(LocalPlayer.Name)),
+                                fields = {
+                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
+                                },
+                                footer = { text = "CG Extreme Auto v3.7 · Auto-Summon JJK" },
+                                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                            }, getPingText())
+                        elseif uName == "Geto" then
+                            keptGeto = keptGeto + 1
+                            logLine("Pulled Geto (Normal)")
+                        else
+                            keptShinyMythicCount = keptShinyMythicCount + 1
+                            keptShinyMythics[uName] = (keptShinyMythics[uName] or 0) + 1
+                            logLine("Kept Shiny Mythical: " .. uName)
+                        end
+                    end
+                end
+                if (isNew or forceClean) and (not u.Locked) and (not equipped[uuid]) and isSellableJunk(uName, isShiny) then
+                    table.insert(junkBatch, uuid)
+                end
+            end
+        end
+
+        if #junkBatch > 0 and unitActionsRemote and unitActionsRemote:IsA("RemoteEvent") then
+            local idx = 1
+            while idx <= #junkBatch do
+                local chunk = {}
+                local stop = math.min(#junkBatch, idx + 39)
+                for j = idx, stop do
+                    table.insert(chunk, junkBatch[j])
+                end
+                pcall(function() unitActionsRemote:FireServer("SellUnit", chunk) end)
+                idx = stop + 1
+                if idx <= #junkBatch then
+                    task.wait(0.15)
+                end
+            end
+        end
+    end
+
+    local maxSummonBroken = false
+    local useItemBroken = false
+    local consecutiveFails = 0
+    local startClock = os.clock()
+
+    local function stillAllowed()
+        if not (alive and CONFIG.Enabled) then return false end
+        if reason == "abuse" then
+            return CONFIG.AutoSummonOnAbuse and isShinyAbuseActive()
+        end
+        return manualSummonActive or (CONFIG.SummonNow and not manualSummonConsumed)
+    end
+
+    while stillAllowed() do
+        local coins, capsules, capUUID, unitCount, maxStorage = getJjkBalance(prof)
+        if coins < 200 and capsules < 1 then
+            break
+        end
+
+        local freeSlots = math.max(0, maxStorage - unitCount)
+        if freeSlots < 10 then
+            processNewUnitsAndClean(true)
+            task.wait(0.45)
+            coins, capsules, capUUID, unitCount, maxStorage = getJjkBalance(prof)
+            freeSlots = math.max(0, maxStorage - unitCount)
+            if freeSlots < 1 then
+                logLine("AutoSummon JJK: unit storage full (" .. tostring(unitCount) .. "/" .. tostring(maxStorage) .. ") — stopping safely")
+                break
+            end
+        end
+
+        local hudTag = (reason == "abuse") and string.format("ABUSE x%s SHINY", tostring(adminAbuseShinyMult)) or "MANUAL"
+        updateHud(string.format(
+            "AUTO-SUMMON [%s]\nCoins: %s | Caps: %d\nPulls: %d | Yuta: %d (Sh:%d) | ShM: %d",
+            hudTag, fmtShortNum(coins), capsules, totalCoinPulls + totalCapPulls, keptYuta, keptYutaShiny, keptShinyMythicCount
+        ))
+
+        if coins >= 200 then
+            local maxCan = math.min(50, math.floor(coins / 200), freeSlots)
+            local beforeCoins = coins
+            if maxCan >= 2 and not maxSummonBroken then
+                pcall(function() summonEvent:FireServer("SummonMaxJJK", maxCan) end)
+            elseif maxCan >= 10 then
+                pcall(function() summonEvent:FireServer("Summon10JJK") end)
+            else
+                pcall(function() summonEvent:FireServer("Summon1JJK") end)
+            end
+
+            local deadline = os.clock() + 3.5
+            local nowCoins = beforeCoins
+            while alive and os.clock() < deadline do
+                task.wait(0.1)
+                local c2 = getJjkBalance(prof)
+                if c2 < beforeCoins then
+                    nowCoins = c2
+                    break
+                end
+            end
+
+            if nowCoins < beforeCoins then
+                local spent = math.max(1, math.floor((beforeCoins - nowCoins) / 200 + 0.5))
+                totalCoinPulls = totalCoinPulls + spent
+                consecutiveFails = 0
+            else
+                consecutiveFails = consecutiveFails + 1
+                if maxCan >= 2 and not maxSummonBroken then
+                    if consecutiveFails == 1 and settingsEvent then
+                        pcall(function() settingsEvent:FireServer({ SummonMax = true, InstantSummon = true, SummonAnimation = false }) end)
+                        task.wait(0.3)
+                    else
+                        maxSummonBroken = true
+                    end
+                end
+                if consecutiveFails >= 6 then
+                    logLine("AutoSummon JJK: Cursed Coin summons not responding, pausing loop")
+                    break
+                end
+            end
+        elseif capsules >= 1 then
+            local maxCan = math.min(50, capsules, freeSlots)
+            local beforeCaps = capsules
+            if capUUID and useItemRemote and useItemRemote:IsA("RemoteEvent") and not useItemBroken then
+                pcall(function() useItemRemote:FireServer(capUUID, maxCan) end)
+            else
+                pcall(function() summonEvent:FireServer(maxCan >= 2 and "OpenJJKCapsules" or "OpenJJKCapsule") end)
+            end
+
+            local deadline = os.clock() + 3.5
+            local nowCaps = beforeCaps
+            while alive and os.clock() < deadline do
+                task.wait(0.1)
+                local _, k2 = getJjkBalance(prof)
+                if k2 < beforeCaps then
+                    nowCaps = k2
+                    break
+                end
+            end
+
+            if nowCaps < beforeCaps then
+                totalCapPulls = totalCapPulls + (beforeCaps - nowCaps)
+                consecutiveFails = 0
+            else
+                consecutiveFails = consecutiveFails + 1
+                if not useItemBroken and consecutiveFails >= 2 then
+                    useItemBroken = true
+                end
+                if consecutiveFails >= 6 then
+                    logLine("AutoSummon JJK: JJK Capsule opening not responding, pausing loop")
+                    break
+                end
+            end
+        end
+
+        processNewUnitsAndClean(false)
+        task.wait(0.12)
+    end
+
+    task.wait(0.5)
+    processNewUnitsAndClean(true)
+
+    local remCoins, remCaps = getJjkBalance(prof)
+    local yutaPity, getoPity = getJjkPity(prof)
+    local elapsed = math.max(1, math.floor(os.clock() - startClock))
+    local totalPulls = totalCoinPulls + totalCapPulls
+
+    if reason == "manual" then
+        manualSummonActive = false
+        if remCoins < 200 and remCaps < 1 then
+            manualSummonConsumed = true
+        end
+        if hudRefs.summonBtn then
+            hudRefs.summonBtn.Text = "SUMMON JJK NOW"
+            hudRefs.summonBtn.BackgroundColor3 = Color3.fromRGB(78, 52, 135)
+        end
+    end
+
+    if totalPulls > 0 then
+        local shList = {}
+        for uName, cnt in pairs(keptShinyMythics) do
+            table.insert(shList, string.format("%s x%d", uName, cnt))
+        end
+        table.sort(shList)
+        local keptLines = {}
+        if keptYutaShiny > 0 then table.insert(keptLines, string.format("**SHINY YUTA x%d**", keptYutaShiny)) end
+        if keptYuta > 0 then table.insert(keptLines, string.format("Yuta x%d", keptYuta)) end
+        if keptGetoShiny > 0 then table.insert(keptLines, string.format("**SHINY GETO x%d**", keptGetoShiny)) end
+        if keptGeto > 0 then table.insert(keptLines, string.format("Geto x%d", keptGeto)) end
+        if #shList > 0 then table.insert(keptLines, "Shiny Mythic: " .. table.concat(shList, ", ")) end
+        local keptStr = (#keptLines > 0) and table.concat(keptLines, "\n") or "None (all junk auto-sold)"
+
+        logLine(string.format("AutoSummon JJK finished: %d pulls (%d coins + %d caps) in %ds", totalPulls, totalCoinPulls, totalCapPulls, elapsed))
+        sendDiscordWebhook({
+            title = string.format("JJK Auto-Summon Done (%d pulls)", totalPulls),
+            color = (keptYutaShiny > 0 or keptGetoShiny > 0) and 16766720 or ((keptYuta > 0) and 10275071 or 8947967),
+            fields = {
+                { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
+                { name = "Pulls / Time", value = string.format("%d Coins + %d Caps · %d:%02d", totalCoinPulls, totalCapPulls, math.floor(elapsed / 60), elapsed % 60), inline = true },
+                { name = "Yuta / Geto Pity", value = string.format("Yuta: %d/50k · Geto: %d/20k", yutaPity, getoPity), inline = true },
+                { name = "Kept Highlights", value = keptStr, inline = false },
+                { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
+            },
+            footer = { text = "CG Extreme Auto v3.7 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+        })
+    end
+end
+
 local function runLobby()
     buildHud("LOBBY")
     logLine("Lobby detected — configuring settings & entering Culling Games (" .. CONFIG.Difficulty .. ")")
@@ -1058,7 +1676,21 @@ local function runLobby()
     local attemptCount = 0
     while alive do
         if CONFIG.Enabled then
-            if queueState and queueState.teleporting then
+            local summonReason = shouldAutoSummonNow(false)
+            if summonReason then
+                if queueState and queueRemote then
+                    logLine("Leaving Culling Games pod for JJK Auto-Summon (" .. summonReason .. ")")
+                    pcall(function() queueRemote:FireServer("Leave", nil) end)
+                    queueState = nil
+                    podJoinedAt = 0
+                    task.wait(0.8)
+                end
+                local okSum, errSum = pcall(runJjkAutoSummon, summonReason)
+                if not okSum then
+                    logLine("AutoSummon JJK error: " .. tostring(errSum))
+                end
+                task.wait(1.0)
+            elseif queueState and queueState.teleporting then
                 updateHud("Status: Teleporting to " .. CONFIG.Difficulty .. "...")
                 task.wait(1)
             elseif queueState and queueState.isOwner then
@@ -1530,7 +2162,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v3.6 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v3.7 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end)
@@ -1539,8 +2171,13 @@ local function runMatch()
             if CONFIG.Enabled and voteEvent then
                 task.delay(1.8, function()
                     if alive and CONFIG.Enabled then
-                        logLine("Sending GameFinish -> Restart (AutoRetry backup)")
-                        pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
+                        local leaveReason = shouldAutoSummonNow(true)
+                        if leaveReason then
+                            requestLobbyEscape(leaveReason)
+                        else
+                            logLine("Sending GameFinish -> Restart (AutoRetry backup)")
+                            pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
+                        end
                     end
                 end)
             end
@@ -3286,42 +3923,49 @@ local function runMatch()
         if wave > 0 then lastWaveSeen = wave end
 
         if CONFIG.Enabled then
-            -- Auto-start vote
-            if not started and not finished and Packets and Packets.StartVoteRequest and canAct("startVote", 2.0) then
-                pcall(function() Packets.StartVoteRequest:Fire() end)
-            end
-
-            -- Auto-skip wave backup
-            if started and not finished and (runSafe("canSkip", canSkipWave) == true) and Packets and Packets.SkipVoteRequest and canAct("skipWave", 0.5) then
-                pcall(function() Packets.SkipVoteRequest:Fire(true) end)
-            end
-
-            -- Auto-retry backup if GameFinished == true
-            if finished and voteEvent and canAct("endRetry", 4.0) then
-                pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
-            end
-
-            if not finished then
-                -- Dynamic 3-gear speed controller (Chaos 100 -> Chaos 50 at W55 -> Safe 2x at W70 or HP<=55 on W50+)
-                runSafe("gear", updateSpeedGear, wave, getBaseHP())
-
-                -- Keep active abilities + boss targeting synced
-                runSafe("abilities", manageAbilitiesAndTargeting, placedModels, wave)
-
-                -- 1. Free Culling actions (Prep Vote, AutoRemove, Free TraitHunter Orbs, Soul Collector, Inheritance, HUD Forfeit)
-                local didFree = runSafe("freeCG", processFreeCullingActions, placedModels)
-
-                -- 2. Cursed Tablet SP purchases (Rules -> Early Recruits -> Augments -> Duplicators -> Recruits -> Orbs)
-                if not didFree then
-                    runSafe("shopCG", processCursedTabletShop, placedModels)
+            local leaveReason = shouldAutoSummonNow(true)
+            if leaveReason then
+                updateHud((leaveReason == "abuse" and "SHINY ADMIN ABUSE!\n" or "MANUAL SUMMON!\n") .. "Returning to Lobby...")
+                requestLobbyEscape(leaveReason)
+                task.wait(1.0)
+            else
+                -- Auto-start vote
+                if not started and not finished and Packets and Packets.StartVoteRequest and canAct("startVote", 2.0) then
+                    pcall(function() Packets.StartVoteRequest:Fire() end)
                 end
 
-                -- 3. Yen placement & upgrades (Wave 1 Itadori -> Speedwagon -> S/A carries -> Max Speedwagon -> Smart Upgrades)
-                runSafe("yen", processYenActions, placedModels)
+                -- Auto-skip wave backup
+                if started and not finished and (runSafe("canSkip", canSkipWave) == true) and Packets and Packets.SkipVoteRequest and canAct("skipWave", 0.5) then
+                    pcall(function() Packets.SkipVoteRequest:Fire(true) end)
+                end
 
-                -- Refresh HUD again after actions complete
-                local postPlaced = runSafe("placed2", getOwnedPlacedModels) or placedModels
-                pcall(refreshMatchHud, getWave(), getYen(), #postPlaced, finished)
+                -- Auto-retry backup if GameFinished == true
+                if finished and voteEvent and canAct("endRetry", 4.0) then
+                    pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
+                end
+
+                if not finished then
+                    -- Dynamic 3-gear speed controller (Chaos 100 -> Chaos 50 at W55 -> Safe 2x at W70 or HP<=55 on W50+)
+                    runSafe("gear", updateSpeedGear, wave, getBaseHP())
+
+                    -- Keep active abilities + boss targeting synced
+                    runSafe("abilities", manageAbilitiesAndTargeting, placedModels, wave)
+
+                    -- 1. Free Culling actions (Prep Vote, AutoRemove, Free TraitHunter Orbs, Soul Collector, Inheritance, HUD Forfeit)
+                    local didFree = runSafe("freeCG", processFreeCullingActions, placedModels)
+
+                    -- 2. Cursed Tablet SP purchases (Rules -> Early Recruits -> Augments -> Duplicators -> Recruits -> Orbs)
+                    if not didFree then
+                        runSafe("shopCG", processCursedTabletShop, placedModels)
+                    end
+
+                    -- 3. Yen placement & upgrades (Wave 1 Itadori -> Speedwagon -> S/A carries -> Max Speedwagon -> Smart Upgrades)
+                    runSafe("yen", processYenActions, placedModels)
+
+                    -- Refresh HUD again after actions complete
+                    local postPlaced = runSafe("placed2", getOwnedPlacedModels) or placedModels
+                    pcall(refreshMatchHud, getWave(), getYen(), #postPlaced, finished)
+                end
             end
         end
 
@@ -3341,7 +3985,9 @@ else
 end
 
 if isLobby then
+    isLobbyPlace = true
     runLobby()
 else
+    isLobbyPlace = false
     runMatch()
 end
