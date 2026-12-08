@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.3
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.4
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -184,7 +184,7 @@ local function sendDiscordWebhook(embed)
     end
     task.spawn(function()
         local okEnc, body = pcall(HttpService.JSONEncode, HttpService, {
-            username = "CG Extreme Auto v3.3",
+            username = "CG Extreme Auto v3.4",
             embeds = { embed },
         })
         if not okEnc or type(body) ~= "string" then return end
@@ -556,7 +556,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v3.3 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v3.4 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1141,25 +1141,73 @@ local function runMatch()
                 won and "VICTORY!" or "DEFEAT", tostring(w), sec, runNumber, winsCount, lossesCount,
                 rList, aList, #uSummary, table.concat(uSummary, " ")))
 
-            -- Send Discord webhook report if getgenv().webhook is configured
+            local function fmtInt(n)
+                local s = tostring(math.floor(tonumber(n) or 0))
+                local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+                return (out:gsub("^,", ""))
+            end
+
+            local function readCurrentBalanceText()
+                if not (DataAccessClient and type(DataAccessClient.GetAPI) == "function") then
+                    return nil
+                end
+                local okApi, api = pcall(function() return DataAccessClient:GetAPI() end)
+                if not (okApi and api and type(api.GetLocalProfileClass) == "function") then
+                    return nil
+                end
+                local okProf, prof = pcall(function() return api:GetLocalProfileClass() end)
+                if not (okProf and prof and type(prof.GetField) == "function") then
+                    return nil
+                end
+                local okCur, cur = pcall(function() return prof:GetField("Currencies") end)
+                local okInv, inv = pcall(function() return prof:GetField("Inventory") end)
+                cur = (okCur and type(cur) == "table") and cur or {}
+                inv = (okInv and type(inv) == "table") and inv or {}
+                local items = {}
+                if type(inv.Items) == "table" then
+                    for _, it in pairs(inv.Items) do
+                        if type(it) == "table" and type(it.Name) == "string" then
+                            items[it.Name] = (items[it.Name] or 0) + (tonumber(it.Count) or 1)
+                        end
+                    end
+                end
+                local cursedCoins = tonumber(cur["Cursed Coin"]) or 0
+                local jjkCapsules = tonumber(items["JJK Capsule"]) or 0
+                local gems = tonumber(cur["Gems"]) or 0
+                local traitCrystals = tonumber(items["TraitCrystal"]) or tonumber(items["Trait Crystal"]) or 0
+                local gold = tonumber(cur["Gold"]) or 0
+                return string.format(
+                    "Cursed Coins: **%s** · JJK Capsules: **%s**\nGems: **%s** · Trait Crystals: **%s** · Gold: **%s**",
+                    fmtInt(cursedCoins), fmtInt(jjkCapsules), fmtInt(gems), fmtInt(traitCrystals), fmtInt(gold)
+                )
+            end
+
+            -- Send Discord webhook report (wait 0.8s so DataAPIReplicator updates Currencies/Inventory after EndGame!)
             local boardText = table.concat(uSummary, " · ")
             if #boardText > 950 then
                 boardText = string.sub(boardText, 1, 947) .. "..."
             end
-            sendDiscordWebhook({
-                title = won and "Culling Games Extreme — VICTORY" or ("Culling Games Extreme — DEFEAT (W" .. tostring(w) .. ")"),
-                color = won and 3066993 or 15158332,
-                fields = {
-                    { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-                    { name = "Wave / Time", value = string.format("W%s/100 · %s · HP %d", tostring(w), timeStr, endHp), inline = true },
-                    { name = "Session WR", value = string.format("W:%d / L:%d (%d%%) · #%d", winsCount, lossesCount, wrPct, runNumber), inline = true },
-                    { name = "Rewards", value = rewardText, inline = false },
-                    { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
-                    { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
-                },
-                footer = { text = string.format("CG Extreme Auto v3.2 · Gear %d · Orbs %d", speedGear, totalOrbsSpent) },
-                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-            })
+            local snapGear, snapOrbs = speedGear, totalOrbsSpent
+            local snapWins, snapLosses, snapWr, snapRun = winsCount, lossesCount, wrPct, runNumber
+            task.spawn(function()
+                task.wait(0.8)
+                local balText = readCurrentBalanceText() or "Unavailable"
+                sendDiscordWebhook({
+                    title = won and "Culling Games Extreme — VICTORY" or ("Culling Games Extreme — DEFEAT (W" .. tostring(w) .. ")"),
+                    color = won and 3066993 or 15158332,
+                    fields = {
+                        { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
+                        { name = "Wave / Time", value = string.format("W%s/100 · %s · HP %d", tostring(w), timeStr, endHp), inline = true },
+                        { name = "Session WR", value = string.format("W:%d / L:%d (%d%%) · #%d", snapWins, snapLosses, snapWr, snapRun), inline = true },
+                        { name = "Rewards", value = rewardText, inline = false },
+                        { name = "Balance (Now)", value = balText, inline = false },
+                        { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
+                        { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
+                    },
+                    footer = { text = string.format("CG Extreme Auto v3.4 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                })
+            end)
 
             matchFinishedHandled = true
             if CONFIG.Enabled and voteEvent then
