@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.4
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.5
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -40,8 +40,8 @@ local CONFIG = {
     Difficulty = "Extreme",
     Disable3DRender = (env.disable3d == true or env.Disable3DRender == true), -- Set getgenv().disable3d = true for low-RAM clones (uses safe GC-flush pulse!)
     LowRamMode = (env.lowRam == true or env.LowRam == true) or ((env.lowRam ~= false) and (env.disable3d == true or env.Disable3DRender == true)),
-    GcPulseOffSeconds = tonumber(env.gcPulseOffSec) or 4.0, -- 3D OFF window between GC-flush pulses
-    GcPulseFrames = tonumber(env.gcPulseFrames) or 12, -- Rendered frames per pulse so Roblox runs DynamicGeometry/TextureManager::garbageCollectIncremental!
+    GcPulseOffSeconds = tonumber(env.gcPulseOffSec) or 8.0, -- 3D OFF window between silent GC-flush pulses
+    GcPulseFrames = tonumber(env.gcPulseFrames) or 10, -- Rendered frames per pulse so Roblox runs DynamicGeometry/TextureManager::garbageCollectIncremental!
     LogToFile = (env.logToFile == true or env.LogToFile == true), -- Off by default for 24/7 clones; set getgenv().logToFile = true to enable
     LogFileName = "culling_extreme_log.txt",
     AutoSellFarmWave = 99, -- Sell Speedwagon on W99-100 to fund final upgrades
@@ -95,6 +95,7 @@ local function trackConn(conn)
 end
 
 local hudGui = nil
+local blackoutGui = nil
 local function cleanup()
     alive = false
     for _, c in ipairs(connections) do
@@ -102,6 +103,10 @@ local function cleanup()
     end
     table.clear(connections)
     pcall(function() RunService:Set3dRenderingEnabled(true) end)
+    if blackoutGui then
+        pcall(function() blackoutGui:Destroy() end)
+        blackoutGui = nil
+    end
     if hudGui then
         pcall(function() hudGui:Destroy() end)
         hudGui = nil
@@ -184,7 +189,7 @@ local function sendDiscordWebhook(embed)
     end
     task.spawn(function()
         local okEnc, body = pcall(HttpService.JSONEncode, HttpService, {
-            username = "CG Extreme Auto v3.4",
+            username = "CG Extreme Auto v3.5",
             embeds = { embed },
         })
         if not okEnc or type(body) ~= "string" then return end
@@ -476,23 +481,57 @@ local function startLowRamGuard()
     end)
 end
 
+local function setBlackoutVisible(show)
+    if show then
+        if not (blackoutGui and blackoutGui.Parent) then
+            local pgui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 5)
+            if pgui then
+                local bg = Instance.new("ScreenGui")
+                bg.Name = "CGExtremeBlackout"
+                bg.ResetOnSpawn = false
+                bg.IgnoreGuiInset = true
+                bg.DisplayOrder = 9999
+                bg.Parent = pgui
+
+                local f = Instance.new("Frame")
+                f.Name = "Cover"
+                f.Size = UDim2.fromScale(1, 1)
+                f.Position = UDim2.fromScale(0, 0)
+                f.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+                f.BackgroundTransparency = 0
+                f.BorderSizePixel = 0
+                f.Active = false
+                f.Parent = bg
+
+                blackoutGui = bg
+            end
+        end
+        if blackoutGui then
+            blackoutGui.Enabled = true
+        end
+    elseif blackoutGui then
+        blackoutGui.Enabled = false
+    end
+end
+
 local function start3dGcPulseLoop()
     if gcPulseStarted then return end
     gcPulseStarted = true
     task.spawn(function()
         while alive do
             if CONFIG.Disable3DRender then
+                setBlackoutVisible(true)
                 pcall(function() RunService:Set3dRenderingEnabled(false) end)
-                local offEnd = os.clock() + math.max(1.5, CONFIG.GcPulseOffSeconds)
+                local offEnd = os.clock() + math.max(2.0, CONFIG.GcPulseOffSeconds)
                 while alive and CONFIG.Disable3DRender and os.clock() < offEnd do
                     task.wait(0.25)
                 end
                 if alive and CONFIG.Disable3DRender then
-                    -- Brief 3D GC flush pulse: lets Roblox execute incremental texture/geometry/material GC
-                    -- and flush OpenGL deferred-release buffers!
+                    -- Silent 3D GC flush pulse behind blackout screen: lets Roblox execute incremental
+                    -- texture/geometry/material GC and flush OpenGL deferred-release buffers with ZERO flicker!
                     pcall(function() RunService:Set3dRenderingEnabled(true) end)
                     local maxFrames = math.max(4, math.floor(CONFIG.GcPulseFrames))
-                    local pulseDeadline = os.clock() + 1.6
+                    local pulseDeadline = os.clock() + 1.5
                     for _ = 1, maxFrames do
                         if not (alive and CONFIG.Disable3DRender) or os.clock() >= pulseDeadline then
                             break
@@ -501,6 +540,7 @@ local function start3dGcPulseLoop()
                     end
                 end
             else
+                setBlackoutVisible(false)
                 pcall(function() RunService:Set3dRenderingEnabled(true) end)
                 task.wait(0.35)
             end
@@ -556,7 +596,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v3.4 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v3.5 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -615,9 +655,12 @@ local function buildHud(modeLabel)
         if CONFIG.Disable3DRender then
             CONFIG.LowRamMode = true
             startLowRamGuard()
+            setBlackoutVisible(true)
+        else
+            setBlackoutVisible(false)
         end
         pcall(function() RunService:Set3dRenderingEnabled(not CONFIG.Disable3DRender) end)
-        renderBtn.Text = CONFIG.Disable3DRender and "3D: PULSE" or "3D: ON"
+        renderBtn.Text = CONFIG.Disable3DRender and "3D: OFF" or "3D: ON"
         renderBtn.BackgroundColor3 = CONFIG.Disable3DRender and Color3.fromRGB(120, 60, 190) or Color3.fromRGB(65, 95, 175)
     end)
 
@@ -652,8 +695,9 @@ local function buildHud(modeLabel)
     end
     start3dGcPulseLoop()
     if CONFIG.Disable3DRender then
+        setBlackoutVisible(true)
         pcall(function() RunService:Set3dRenderingEnabled(false) end)
-        renderBtn.Text = "3D: PULSE"
+        renderBtn.Text = "3D: OFF"
         renderBtn.BackgroundColor3 = Color3.fromRGB(120, 60, 190)
     end
 
@@ -1204,7 +1248,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v3.4 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v3.5 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end)
