@@ -128,11 +128,15 @@ env._CG_EXTREME_CLEANUP = cleanup
 -- ============================================================================
 -- 1. LOGGER & SAFE HELPERS
 -- ============================================================================
+local hudRefs = {}
 local lastActionText = "Initializing..."
 local function logLine(msg)
     local line = string.format("[%s] [CG-Extreme] %s", os.date("%H:%M:%S"), tostring(msg))
     print(line)
     lastActionText = tostring(msg)
+    if hudRefs.action then
+        pcall(function() hudRefs.action.Text = lastActionText end)
+    end
     if CONFIG.LogToFile then
         local out = line .. "\n"
         local exists = false
@@ -620,6 +624,11 @@ local function autoRedeemCodes()
     logLine(string.format("AutoCodes: trying %d unredeemed codes...", #queue))
     for i, code in ipairs(queue) do
         if not alive then break end
+        if hudRefs.stats then
+            pcall(function()
+                hudRefs.stats.Text = string.format("Lobby setup...\nRedeeming codes (%d/%d): %s", i, #queue, code)
+            end)
+        end
         -- Respect exact game cooldown attribute checked in WindowManager.Windows.Codes.lua
         local cdEnd = os.clock() + 3.5
         while alive and LocalPlayer:GetAttribute("CodeRedeemCooldown") and os.clock() < cdEnd do
@@ -994,7 +1003,6 @@ end
 -- ============================================================================
 -- 3. LIGHTWEIGHT HUD (PAUSE / 3D RENDER / HIDE / LIVE STATUS)
 -- ============================================================================
-local hudRefs = {}
 local function buildHud(modeLabel)
     local parentGui = nil
     pcall(function() parentGui = (gethui and gethui()) or CoreGui end)
