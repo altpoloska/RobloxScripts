@@ -1,11 +1,12 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.2
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.3
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
         getgenv().webhook = "https://discord.com/api/webhooks/..."
         -- Optional clone flags:
-        -- getgenv().disable3d = true
+        -- getgenv().disable3d = true   -- Enables 3D OFF + periodic GC-flush pulse (prevents 3D-OFF 4GB RAM leak!) + Low-RAM visual stripper
+        -- getgenv().lowRam = true      -- Enables AssetWarmupOff + ViewportFrame FBO killer + Workspace visual stripper even with 3D ON
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
@@ -37,7 +38,10 @@ end
 local CONFIG = {
     Enabled = true,
     Difficulty = "Extreme",
-    Disable3DRender = (env.disable3d == true or env.Disable3DRender == true), -- Set getgenv().disable3d = true for low-RAM clones
+    Disable3DRender = (env.disable3d == true or env.Disable3DRender == true), -- Set getgenv().disable3d = true for low-RAM clones (uses safe GC-flush pulse!)
+    LowRamMode = (env.lowRam == true or env.LowRam == true) or ((env.lowRam ~= false) and (env.disable3d == true or env.Disable3DRender == true)),
+    GcPulseOffSeconds = tonumber(env.gcPulseOffSec) or 4.0, -- 3D OFF window between GC-flush pulses
+    GcPulseFrames = tonumber(env.gcPulseFrames) or 12, -- Rendered frames per pulse so Roblox runs DynamicGeometry/TextureManager::garbageCollectIncremental!
     LogToFile = (env.logToFile == true or env.LogToFile == true), -- Off by default for 24/7 clones; set getgenv().logToFile = true to enable
     LogFileName = "culling_extreme_log.txt",
     AutoSellFarmWave = 99, -- Sell Speedwagon on W99-100 to fund final upgrades
@@ -47,6 +51,14 @@ local CONFIG = {
     Emergency2xHp = tonumber(env.emergency2xHp) or 30, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed ONLY if BaseHP <= 30 on W50+!
     TickInterval = 0.18, -- Turbo speedrun tick
 }
+
+-- Immediately disable Anime Reborn's built-in AssetWarmup (GojoKit/TojiKit/BossModels/Effects/Cutscene preloader)
+-- BEFORE game:IsLoaded() / 3s warmup timer starts! Huge RAM saver on clones (prevents +1GB spikes on Gojo/Toji spawns).
+if CONFIG.LowRamMode then
+    pcall(function()
+        game:GetService("ReplicatedStorage"):SetAttribute("AssetWarmupOff", true)
+    end)
+end
 
 local LOBBY_PLACE_ID = 17046374415
 local MATCH_PLACE_ID = 87213590469285
@@ -63,6 +75,8 @@ local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
 local CollectionService = game:GetService("CollectionService")
 local CoreGui = game:GetService("CoreGui")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
 
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do
@@ -170,7 +184,7 @@ local function sendDiscordWebhook(embed)
     end
     task.spawn(function()
         local okEnc, body = pcall(HttpService.JSONEncode, HttpService, {
-            username = "CG Extreme Auto v3.2",
+            username = "CG Extreme Auto v3.3",
             embeds = { embed },
         })
         if not okEnc or type(body) ~= "string" then return end
@@ -329,6 +343,172 @@ local function applyGameSettings(isMatch)
 end
 
 -- ============================================================================
+-- 2B. LOW-RAM GUARD & 3D GC-FLUSH PULSE (PREVENTS 4GB RAM LEAK ON CLONES!)
+-- ============================================================================
+-- Proven in libroblox.so: DynamicTextureManager/DynamicGeometryManager/MaterialGenerator
+-- run garbageCollectIncremental() ONLY inside the 3D RenderView::render() pass.
+-- Permanent Set3dRenderingEnabled(false) starves GPU/geometry GC and leaks +50-150 MB/wave
+-- on Chaos(100) until Android OOM-kills the clone (~4 GB)!
+-- Fix:
+--   1) AssetWarmupOff = true (built-in Anime Reborn kill switch for GojoKit/TojiKit/BossModels preload).
+--   2) Strip heavy Workspace visuals (particles, beams, trails, lights, decals, textures,
+--      SurfaceAppearance, MeshPart TextureID, sounds) WITHOUT removing BaseParts/Map/AirPlacements.
+--   3) Hide 3D ViewportFrames in PlayerGui (kills offscreen FBO GPU allocations in Lobby & Summon popups).
+--   4) Pulse Set3dRenderingEnabled(true) for ~12 frames every ~4s so Roblox flushes deferred GPU/geometry GC!
+local lowRamStarted = false
+local gcPulseStarted = false
+
+local function stripWorkspaceVisual(inst)
+    if not inst or not inst.Parent then return end
+    local cls = inst.ClassName
+    if cls == "ParticleEmitter" then
+        inst.Enabled = false
+        inst.Rate = 0
+        pcall(inst.Clear, inst)
+    elseif cls == "Beam" or cls == "Trail" or cls == "Fire" or cls == "Smoke" or cls == "Sparkles"
+        or cls == "PointLight" or cls == "SpotLight" or cls == "SurfaceLight" or cls == "Highlight" then
+        inst.Enabled = false
+    elseif cls == "Decal" or cls == "Texture" then
+        inst.Texture = ""
+        inst.Transparency = 1
+    elseif cls == "SurfaceAppearance" then
+        pcall(inst.Destroy, inst)
+    elseif cls == "MeshPart" then
+        inst.TextureID = ""
+        inst.CastShadow = false
+    elseif cls == "SpecialMesh" then
+        inst.TextureId = ""
+    elseif cls == "Shirt" then
+        inst.ShirtTemplate = ""
+    elseif cls == "Pants" then
+        inst.PantsTemplate = ""
+    elseif cls == "ShirtGraphic" then
+        inst.Graphic = ""
+    elseif cls == "Sound" then
+        inst.Volume = 0
+        pcall(inst.Stop, inst)
+    elseif inst:IsA("BasePart") then
+        inst.CastShadow = false
+    end
+end
+
+local function stripGuiViewport(inst)
+    if inst and inst:IsA("ViewportFrame") then
+        inst.Visible = false
+    end
+end
+
+local function startLowRamGuard()
+    if lowRamStarted or not CONFIG.LowRamMode then return end
+    lowRamStarted = true
+
+    pcall(function() ReplicatedStorage:SetAttribute("AssetWarmupOff", true) end)
+    pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+        Lighting.EnvironmentDiffuseScale = 0
+        Lighting.EnvironmentSpecularScale = 0
+        for _, ch in ipairs(Lighting:GetChildren()) do
+            if ch:IsA("PostEffect") then
+                ch.Enabled = false
+            elseif ch:IsA("Atmosphere") then
+                ch.Density = 0
+            elseif ch:IsA("Sky") then
+                pcall(ch.Destroy, ch)
+            end
+        end
+    end)
+
+    pcall(function()
+        local terrain = workspace:FindFirstChildOfClass("Terrain")
+        if terrain then
+            terrain.WaterWaveSize = 0
+            terrain.WaterWaveSpeed = 0
+            terrain.WaterReflectance = 0
+            terrain.WaterTransparency = 1
+            pcall(function() terrain.Decoration = false end)
+        end
+    end)
+
+    pcall(function()
+        for _, d in ipairs(SoundService:GetDescendants()) do
+            if d:IsA("Sound") then
+                d.Volume = 0
+                pcall(d.Stop, d)
+            end
+        end
+    end)
+
+    -- Live lightweight strippers for newly spawned enemies/VFX/summon ViewportFrames
+    trackConn(workspace.DescendantAdded:Connect(function(inst)
+        if CONFIG.LowRamMode then
+            pcall(stripWorkspaceVisual, inst)
+        end
+    end))
+
+    local pgui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
+    if pgui then
+        trackConn(pgui.DescendantAdded:Connect(function(inst)
+            if CONFIG.LowRamMode and inst:IsA("ViewportFrame") then
+                inst.Visible = false
+            end
+        end))
+        task.spawn(function()
+            for _, d in ipairs(pgui:GetDescendants()) do
+                if not alive then break end
+                pcall(stripGuiViewport, d)
+            end
+        end)
+    end
+
+    -- Chunked initial sweep of Workspace so we never stall main thread on mobile
+    task.spawn(function()
+        local list = workspace:GetDescendants()
+        for i = 1, #list do
+            if not alive then break end
+            pcall(stripWorkspaceVisual, list[i])
+            if (i % 400) == 0 then
+                task.wait()
+            end
+        end
+    end)
+end
+
+local function start3dGcPulseLoop()
+    if gcPulseStarted then return end
+    gcPulseStarted = true
+    task.spawn(function()
+        while alive do
+            if CONFIG.Disable3DRender then
+                pcall(function() RunService:Set3dRenderingEnabled(false) end)
+                local offEnd = os.clock() + math.max(1.5, CONFIG.GcPulseOffSeconds)
+                while alive and CONFIG.Disable3DRender and os.clock() < offEnd do
+                    task.wait(0.25)
+                end
+                if alive and CONFIG.Disable3DRender then
+                    -- Brief 3D GC flush pulse: lets Roblox execute incremental texture/geometry/material GC
+                    -- and flush OpenGL deferred-release buffers!
+                    pcall(function() RunService:Set3dRenderingEnabled(true) end)
+                    local maxFrames = math.max(4, math.floor(CONFIG.GcPulseFrames))
+                    local pulseDeadline = os.clock() + 1.6
+                    for _ = 1, maxFrames do
+                        if not (alive and CONFIG.Disable3DRender) or os.clock() >= pulseDeadline then
+                            break
+                        end
+                        RunService.RenderStepped:Wait()
+                    end
+                end
+            else
+                pcall(function() RunService:Set3dRenderingEnabled(true) end)
+                task.wait(0.35)
+            end
+        end
+    end)
+end
+
+-- ============================================================================
 -- 3. LIGHTWEIGHT HUD (PAUSE / 3D RENDER / HIDE / LIVE STATUS)
 -- ============================================================================
 local hudRefs = {}
@@ -376,7 +556,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v3.2 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v3.3 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -432,8 +612,12 @@ local function buildHud(modeLabel)
     local renderBtn
     renderBtn = makeBtn("3D: ON", 86, 72, Color3.fromRGB(65, 95, 175), function()
         CONFIG.Disable3DRender = not CONFIG.Disable3DRender
+        if CONFIG.Disable3DRender then
+            CONFIG.LowRamMode = true
+            startLowRamGuard()
+        end
         pcall(function() RunService:Set3dRenderingEnabled(not CONFIG.Disable3DRender) end)
-        renderBtn.Text = CONFIG.Disable3DRender and "3D: OFF" or "3D: ON"
+        renderBtn.Text = CONFIG.Disable3DRender and "3D: PULSE" or "3D: ON"
         renderBtn.BackgroundColor3 = CONFIG.Disable3DRender and Color3.fromRGB(120, 60, 190) or Color3.fromRGB(65, 95, 175)
     end)
 
@@ -463,9 +647,13 @@ local function buildHud(modeLabel)
         miniBtn.Visible = false
     end))
 
+    if CONFIG.LowRamMode then
+        startLowRamGuard()
+    end
+    start3dGcPulseLoop()
     if CONFIG.Disable3DRender then
         pcall(function() RunService:Set3dRenderingEnabled(false) end)
-        renderBtn.Text = "3D: OFF"
+        renderBtn.Text = "3D: PULSE"
         renderBtn.BackgroundColor3 = Color3.fromRGB(120, 60, 190)
     end
 
