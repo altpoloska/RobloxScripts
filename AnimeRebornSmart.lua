@@ -1,0 +1,2785 @@
+--[[
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.2
+    Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
+
+    GitHub loadstring usage:
+        getgenv().webhook = "https://discord.com/api/webhooks/..."
+        -- Optional clone flags:
+        -- getgenv().disable3d = true
+        -- getgenv().logToFile = false
+        loadstring(game:HttpGet("RAW_GITHUB_URL"))()
+
+    Features:
+      1. Auto-configures settings (AutoChaos + ChaosMode, AutoSpeed2x=false, AutoReplay,
+         AutoSkip, AutoStart, SkipEndRewards, AutoAbilityOnPlace, + all 23 Low-GFX toggles).
+      2. Auto-enters Culling Games -> picks Extreme -> starts match from Lobby.
+      3. Full dynamic Extreme 100-wave solver:
+         - Wave 1 Itadori + Speedwagon eco rush -> max Speedwagon (12.5k/w)
+         - Guaranteed 3 Rules: TraitHunter -> CursedWealth -> BossSlayer
+         - Free TraitHunter orbs -> exhausts Rare/Epic/Leg caps -> rolls Miracle/Paladin/Demon/Slayer
+         - Smart Augment picker (BlackFlashFever / SoulCollector / CursedJackpot / YouAreMe / TenderSouls)
+         - AutoRemove Epic (Inumaki) + auto-toggle Rare/Legendary once capped -> drains pool for Gojo/Yuta/Toji/Sukuna/Geto
+         - Smart Duplicators on Yuta / Toji / Sukuna / Geto / Mahito / Maki
+         - Dynamic Tokyo Colony path projection + PlacementCheck verification + Anti-Kurourushi 3-zone spacing
+         - Boss-wave targeting (Toji -> Boss), Auto-Ability registration, Soul Collector & Cursed Inheritance handling
+         - Auto-Start / Auto-Skip / Prep Ready Vote / Auto-Retry (both in-place restart & re-teleport)
+      4. Lightweight draggable HUD (Pause/Run, 3D Render toggle for low-RAM clones, Hide) + Anti-AFK + Run Log.
+]]
+
+-- ============================================================================
+-- 0. RE-EXECUTE CLEANUP GUARD & CONFIG
+-- ============================================================================
+local env = (getgenv and getgenv()) or _G
+if type(env._CG_EXTREME_CLEANUP) == "function" then
+    pcall(env._CG_EXTREME_CLEANUP)
+end
+
+local CONFIG = {
+    Enabled = true,
+    Difficulty = "Extreme",
+    Disable3DRender = (env.disable3d == true or env.Disable3DRender == true), -- Set getgenv().disable3d = true for low-RAM clones
+    LogToFile = (env.logToFile == true or env.LogToFile == true), -- Off by default for 24/7 clones; set getgenv().logToFile = true to enable
+    LogFileName = "culling_extreme_log.txt",
+    AutoSellFarmWave = 99, -- Sell Speedwagon on W99-100 to fund final upgrades
+    GreedyHpThreshold = 55, -- BaseHP >= 55 allows fast Speedwagon max-rush (1 normal leak = only 5 HP!)
+    ChaosCapMidWave = 60, -- Gear 2 (W60-W100): smooth ChaosEnemyCap 100 -> 60 (fast Chaos, no 100-mob overflow!)
+    Safe2xWave = 999, -- Full Chaos all the way to W100 when healthy! (Set e.g. 75 if you ever want forced 2x late)
+    Emergency2xHp = tonumber(env.emergency2xHp) or 30, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed ONLY if BaseHP <= 30 on W50+!
+    TickInterval = 0.18, -- Turbo speedrun tick
+}
+
+local LOBBY_PLACE_ID = 17046374415
+local MATCH_PLACE_ID = 87213590469285
+
+-- Wait for game load cleanly (safe for Delta autoexec)
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local VirtualUser = game:GetService("VirtualUser")
+local CollectionService = game:GetService("CollectionService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+while not LocalPlayer do
+    Players.PlayerAdded:Wait()
+    LocalPlayer = Players.LocalPlayer
+end
+
+-- Connection & cleanup registry
+local alive = true
+local connections = {}
+local function trackConn(conn)
+    if conn then
+        table.insert(connections, conn)
+    end
+    return conn
+end
+
+local hudGui = nil
+local function cleanup()
+    alive = false
+    for _, c in ipairs(connections) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(connections)
+    pcall(function() RunService:Set3dRenderingEnabled(true) end)
+    if hudGui then
+        pcall(function() hudGui:Destroy() end)
+        hudGui = nil
+    end
+end
+env._CG_EXTREME_CLEANUP = cleanup
+
+-- ============================================================================
+-- 1. LOGGER & SAFE HELPERS
+-- ============================================================================
+local lastActionText = "Initializing..."
+local function logLine(msg)
+    local line = string.format("[%s] [CG-Extreme] %s", os.date("%H:%M:%S"), tostring(msg))
+    print(line)
+    lastActionText = tostring(msg)
+    if CONFIG.LogToFile then
+        local out = line .. "\n"
+        local exists = false
+        if isfile then
+            local okEx, resEx = pcall(isfile, CONFIG.LogFileName)
+            exists = (okEx and resEx == true)
+        end
+        if (not exists) and writefile then
+            pcall(writefile, CONFIG.LogFileName, out)
+        elseif appendfile then
+            local okApp = pcall(appendfile, CONFIG.LogFileName, out)
+            if (not okApp) and readfile and writefile then
+                local okRd, prev = pcall(readfile, CONFIG.LogFileName)
+                pcall(writefile, CONFIG.LogFileName, (okRd and type(prev) == "string" and prev or "") .. out)
+            end
+        elseif readfile and writefile then
+            local okRd, prev = pcall(readfile, CONFIG.LogFileName)
+            pcall(writefile, CONFIG.LogFileName, (okRd and type(prev) == "string" and prev or "") .. out)
+        end
+    end
+end
+
+local function safeRequire(inst)
+    if not inst then return nil end
+    local ok, mod = pcall(require, inst)
+    if ok then return mod end
+    return nil
+end
+
+local function waitChildPath(root, names, timeoutPerStep)
+    local cur = root
+    for _, name in ipairs(names) do
+        if not cur then return nil end
+        cur = cur:WaitForChild(name, timeoutPerStep or 15)
+    end
+    return cur
+end
+
+-- Cross-executor Discord Webhook sender (reads getgenv().webhook dynamically, non-blocking)
+local function getWebhookUrl()
+    local g = (getgenv and getgenv()) or _G
+    local url = g and (g.webhook or g.Webhook or g.WEBHOOK)
+    if type(url) == "string" and string.match(url, "^https?://") then
+        return url
+    end
+    return nil
+end
+
+local function getHttpRequestFn()
+    if type(request) == "function" then return request end
+    if type(http_request) == "function" then return http_request end
+    if type(http) == "table" and type(http.request) == "function" then return http.request end
+    if type(syn) == "table" and type(syn.request) == "function" then return syn.request end
+    if type(fluxus) == "table" and type(fluxus.request) == "function" then return fluxus.request end
+    return nil
+end
+
+local function sendDiscordWebhook(embed)
+    local url = getWebhookUrl()
+    if not url then return end
+    local reqFn = getHttpRequestFn()
+    if not reqFn then
+        logLine("Webhook skipped: executor has no HTTP request function")
+        return
+    end
+    task.spawn(function()
+        local okEnc, body = pcall(HttpService.JSONEncode, HttpService, {
+            username = "CG Extreme Auto v3.2",
+            embeds = { embed },
+        })
+        if not okEnc or type(body) ~= "string" then return end
+        local okReq, res = pcall(reqFn, {
+            Url = url,
+            Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" },
+            Body = body,
+        })
+        if not okReq then
+            logLine("Webhook error: " .. tostring(res))
+        end
+    end)
+end
+
+-- Anti-AFK
+trackConn(LocalPlayer.Idled:Connect(function()
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new(0, 0))
+    end)
+end))
+
+-- ============================================================================
+-- 2. SETTINGS AUTO-CONFIG (VERIFIED FOR LOBBY + MATCH)
+-- ============================================================================
+local TARGET_SETTINGS = {
+    -- Core gameplay automation (AutoSpeed2x MUST be false for AutoChaos/ChaosMode!)
+    AutoSpeed2x = false,
+    ChaosMode = true,
+    AutoChaos = true,
+    ChaosEnemyCap = 100,
+    AutoReplay = true,
+    AutoSkip = true,
+    AutoStart = true,
+    SkipEndRewards = true,
+    AutoAbilityOnPlace = true,
+    ConfirmSell = false,
+    SelectOnPlace = false,
+
+    -- All 23 Minimal Graphics / Performance / Clean / Optimization flags
+    LowGFX = true,
+    ShowDepthOfField = false,
+    CameraShake = false,
+    ReducedBloomntensity = true, -- exact key spelling in game SettingsUI
+    PerformantWindows = true,
+    DisableInventoryAnimations = true,
+    UnitVFX = false,
+    DamageIndicator = false,
+    ShowOthersUnits = false,
+    ShowOthersVFX = false,
+    ShowUnitCircles = false,
+    ShowBuffIndicators = false,
+    ShowUnitAuras = false,
+    ShowUnitOverheads = false,
+    ShowMobOverheads = false,
+    ShowEnemyDeathVFX = false,
+    StatusEffectVFX = false,
+    ShowOtherPlayers = false,
+    ShowOthersCosmetics = false,
+    ShowChatBubbles = false,
+    ShowPathArrows = false,
+    ShowMaxRangeOnPlace = false,
+    ShowPlacementAreas = false,
+}
+
+local function applyGameSettings(isMatch)
+    local libs = ReplicatedStorage:WaitForChild("Libs", 20)
+    local events = ReplicatedStorage:WaitForChild("Events", 20)
+    if not (libs and events) then return false end
+
+    local settingsEvent = events:WaitForChild("SettingsEvent", 15)
+    if not settingsEvent then return false end
+
+    -- Load existing profile settings so we send a complete merged table without wiping unrelated user prefs
+    local loader = safeRequire(libs:FindFirstChild("ClientSettingsLoader"))
+    if loader and type(loader.Load) == "function" then
+        pcall(loader.Load)
+    end
+
+    local clientSettings = safeRequire(libs:FindFirstChild("ClientSettings"))
+    local runtimeState = safeRequire(libs:FindFirstChild("RuntimeState"))
+
+    local payload = {}
+    if type(clientSettings) == "table" then
+        for k, v in pairs(clientSettings) do
+            payload[k] = v
+        end
+    end
+
+    for k, v in pairs(TARGET_SETTINGS) do
+        payload[k] = v
+        if type(clientSettings) == "table" then
+            clientSettings[k] = v
+        end
+        if type(runtimeState) == "table" and type(runtimeState.ClientSettings) == "table" then
+            runtimeState.ClientSettings[k] = v
+        end
+    end
+
+    -- In match, ensure 1x speed first so ChaosMode is never rejected by 2x exclusivity
+    if isMatch then
+        local speedReq = events:FindFirstChild("GameSpeedRequest")
+        local gameStore = safeRequire(ReplicatedStorage:FindFirstChild("GameStore"))
+        if speedReq and gameStore and type(gameStore.get) == "function" then
+            local okSpd, spd = pcall(gameStore.get, "GameSpeed")
+            if okSpd and tonumber(spd) and tonumber(spd) > 1 then
+                pcall(function() speedReq:FireServer(1) end)
+                task.wait(0.2)
+            end
+        end
+    end
+
+    -- Fire merged settings table to server
+    local okFire = pcall(function()
+        settingsEvent:FireServer(payload)
+    end)
+
+    -- Also send explicit ChaosMode + AutoSkip patch (matches MatchHud.ChaosToggle behavior)
+    if isMatch then
+        task.delay(0.6, function()
+            if not alive then return end
+            pcall(function()
+                settingsEvent:FireServer({
+                    AutoSpeed2x = false,
+                    ChaosMode = true,
+                    AutoChaos = true,
+                    AutoSkip = true,
+                    AutoSkipBeforeChaos = true,
+                    AutoReplay = true,
+                    AutoStart = true,
+                    ChaosEnemyCap = 100,
+                })
+            end)
+        end)
+    end
+
+    -- Trigger client graphics editor immediately if loaded
+    local gfx = safeRequire(libs:FindFirstChild("GraphicsEditor"))
+    if type(gfx) == "table" then
+        for _, fnName in ipairs({ "Apply", "Update", "Refresh", "SetLowGFX" }) do
+            if type(gfx[fnName]) == "function" then
+                pcall(gfx[fnName], gfx, true)
+                break
+            end
+        end
+    end
+
+    -- Set Roblox engine graphics quality to lowest
+    pcall(function()
+        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+    end)
+
+    logLine("Settings applied (AutoChaos, AutoReplay, AutoSkip, AutoStart, MinGFX)")
+    return okFire
+end
+
+-- ============================================================================
+-- 3. LIGHTWEIGHT HUD (PAUSE / 3D RENDER / HIDE / LIVE STATUS)
+-- ============================================================================
+local hudRefs = {}
+local function buildHud(modeLabel)
+    local parentGui = nil
+    pcall(function() parentGui = (gethui and gethui()) or CoreGui end)
+    if not parentGui then
+        parentGui = LocalPlayer:WaitForChild("PlayerGui", 10)
+    end
+    if not parentGui then return end
+
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "CGExtremeAutoHUD"
+    sg.ResetOnSpawn = false
+    sg.IgnoreGuiInset = true
+    sg.DisplayOrder = 999
+    sg.Parent = parentGui
+    hudGui = sg
+
+    local main = Instance.new("Frame")
+    main.Name = "Panel"
+    main.Size = UDim2.fromOffset(235, 134)
+    main.Position = UDim2.new(1, -248, 0, 56)
+    main.BackgroundColor3 = Color3.fromRGB(16, 16, 24)
+    main.BackgroundTransparency = 0.14
+    main.BorderSizePixel = 0
+    main.Active = true
+    main.Draggable = true
+    main.Parent = sg
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = main
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(170, 90, 255)
+    stroke.Thickness = 1.5
+    stroke.Parent = main
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -12, 0, 20)
+    title.Position = UDim2.fromOffset(8, 4)
+    title.BackgroundTransparency = 1
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 12
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.TextColor3 = Color3.fromRGB(215, 160, 255)
+    title.Text = "CG EXTREME v3.2 [" .. modeLabel .. "]"
+    title.Parent = main
+
+    local statsLbl = Instance.new("TextLabel")
+    statsLbl.Size = UDim2.new(1, -16, 0, 52)
+    statsLbl.Position = UDim2.fromOffset(8, 24)
+    statsLbl.BackgroundTransparency = 1
+    statsLbl.Font = Enum.Font.Code
+    statsLbl.TextSize = 11
+    statsLbl.TextXAlignment = Enum.TextXAlignment.Left
+    statsLbl.TextYAlignment = Enum.TextYAlignment.Top
+    statsLbl.TextWrapped = true
+    statsLbl.TextColor3 = Color3.fromRGB(235, 235, 242)
+    statsLbl.Text = "Starting..."
+    statsLbl.Parent = main
+
+    local actLbl = Instance.new("TextLabel")
+    actLbl.Size = UDim2.new(1, -16, 0, 22)
+    actLbl.Position = UDim2.fromOffset(8, 78)
+    actLbl.BackgroundTransparency = 1
+    actLbl.Font = Enum.Font.Gotham
+    actLbl.TextSize = 10
+    actLbl.TextXAlignment = Enum.TextXAlignment.Left
+    actLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    actLbl.TextColor3 = Color3.fromRGB(155, 220, 175)
+    actLbl.Text = lastActionText
+    actLbl.Parent = main
+
+    local function makeBtn(text, x, w, color, onClick)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.fromOffset(w, 24)
+        b.Position = UDim2.fromOffset(x, 104)
+        b.BackgroundColor3 = color
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 11
+        b.TextColor3 = Color3.new(1, 1, 1)
+        b.Text = text
+        b.BorderSizePixel = 0
+        b.Parent = main
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(0, 6)
+        c.Parent = b
+        trackConn(b.Activated:Connect(onClick))
+        return b
+    end
+
+    local toggleBtn
+    toggleBtn = makeBtn("RUN: ON", 8, 72, Color3.fromRGB(45, 150, 75), function()
+        CONFIG.Enabled = not CONFIG.Enabled
+        toggleBtn.Text = CONFIG.Enabled and "RUN: ON" or "PAUSED"
+        toggleBtn.BackgroundColor3 = CONFIG.Enabled and Color3.fromRGB(45, 150, 75) or Color3.fromRGB(170, 65, 65)
+    end)
+
+    local renderBtn
+    renderBtn = makeBtn("3D: ON", 86, 72, Color3.fromRGB(65, 95, 175), function()
+        CONFIG.Disable3DRender = not CONFIG.Disable3DRender
+        pcall(function() RunService:Set3dRenderingEnabled(not CONFIG.Disable3DRender) end)
+        renderBtn.Text = CONFIG.Disable3DRender and "3D: OFF" or "3D: ON"
+        renderBtn.BackgroundColor3 = CONFIG.Disable3DRender and Color3.fromRGB(120, 60, 190) or Color3.fromRGB(65, 95, 175)
+    end)
+
+    local miniBtn = Instance.new("TextButton")
+    miniBtn.Name = "MiniToggle"
+    miniBtn.Size = UDim2.fromOffset(48, 24)
+    miniBtn.Position = UDim2.new(1, -56, 0, 56)
+    miniBtn.BackgroundColor3 = Color3.fromRGB(120, 60, 200)
+    miniBtn.Font = Enum.Font.GothamBold
+    miniBtn.TextSize = 11
+    miniBtn.TextColor3 = Color3.new(1, 1, 1)
+    miniBtn.Text = "CG"
+    miniBtn.Visible = false
+    miniBtn.Active = true
+    miniBtn.Draggable = true
+    miniBtn.Parent = sg
+    local mc = Instance.new("UICorner")
+    mc.CornerRadius = UDim.new(0, 6)
+    mc.Parent = miniBtn
+
+    makeBtn("HIDE", 164, 63, Color3.fromRGB(60, 60, 75), function()
+        main.Visible = false
+        miniBtn.Visible = true
+    end)
+    trackConn(miniBtn.Activated:Connect(function()
+        main.Visible = true
+        miniBtn.Visible = false
+    end))
+
+    if CONFIG.Disable3DRender then
+        pcall(function() RunService:Set3dRenderingEnabled(false) end)
+        renderBtn.Text = "3D: OFF"
+        renderBtn.BackgroundColor3 = Color3.fromRGB(120, 60, 190)
+    end
+
+    hudRefs.stats = statsLbl
+    hudRefs.action = actLbl
+end
+
+local function updateHud(statsText)
+    if hudRefs.stats then hudRefs.stats.Text = statsText end
+    if hudRefs.action then hudRefs.action.Text = lastActionText end
+end
+
+-- ============================================================================
+-- 4. LOBBY MODULE (PlaceId 17046374415 / ReplicatedStorage.IsLobby == true)
+-- ============================================================================
+local function runLobby()
+    buildHud("LOBBY")
+    logLine("Lobby detected — configuring settings & entering Culling Games (" .. CONFIG.Difficulty .. ")")
+
+    -- Wait for DataAccessAPIClient profile to be ready before applying settings
+    task.wait(2.0)
+    applyGameSettings(false)
+    task.wait(0.8)
+
+    local cgFolder = ReplicatedStorage:WaitForChild("CullingGames", 20)
+    local cgRemotes = cgFolder and cgFolder:WaitForChild("Remotes", 15)
+    local queueRemote = cgRemotes and cgRemotes:WaitForChild("Queue", 15)
+
+    local cvsFolder = ReplicatedStorage:FindFirstChild("CursesVsSorcerers")
+    local cvsRemotes = cvsFolder and cvsFolder:FindFirstChild("Remotes")
+    local cvsRequest = cvsRemotes and cvsRemotes:FindFirstChild("Request")
+
+    local queueState = nil
+    local lastPickTime = 0
+    local lastStartTime = 0
+    local podJoinedAt = 0
+
+    if queueRemote then
+        trackConn(queueRemote.OnClientEvent:Connect(function(action, state)
+            if action == "State" and type(state) == "table" then
+                queueState = state
+                if podJoinedAt == 0 then
+                    podJoinedAt = os.clock()
+                end
+            elseif action == "Left" or action == "Close" then
+                queueState = nil
+                podJoinedAt = 0
+            end
+        end))
+    end
+
+    local function walkToFreePod()
+        local char = LocalPlayer.Character
+        if not char then return false end
+        local map = workspace:FindFirstChild("Map")
+        local area = map and map:FindFirstChild("JJKEventArea")
+        local pods = area and area:FindFirstChild("EventPods")
+        if not pods then return false end
+
+        for _, pod in ipairs(pods:GetChildren()) do
+            if pod:IsA("Model") then
+                local hitbox = pod:FindFirstChild("Hitbox")
+                local occupied = pod:GetAttribute("Occupied") == true
+                local count = tonumber(pod:GetAttribute("PlayerCount") or pod:GetAttribute("Count")) or 0
+                if hitbox and hitbox:IsA("BasePart") and not occupied and count == 0 then
+                    local targetPos = hitbox.Position - Vector3.new(0, hitbox.Size.Y / 2 - 3.2, 0)
+                    pcall(function() char:PivotTo(CFrame.new(targetPos)) end)
+                    logLine("Pivoted into free EventPod: " .. pod.Name)
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local attemptCount = 0
+    while alive do
+        if CONFIG.Enabled then
+            if queueState and queueState.teleporting then
+                updateHud("Status: Teleporting to " .. CONFIG.Difficulty .. "...")
+                task.wait(1)
+            elseif queueState and queueState.isOwner then
+                local diff = tostring(queueState.difficulty or "None")
+                updateHud(string.format("In Pod (Owner)\nDifficulty: %s\nTarget: %s", diff, CONFIG.Difficulty))
+                local now = os.clock()
+                if diff ~= CONFIG.Difficulty then
+                    if now - lastPickTime > 1.2 then
+                        lastPickTime = now
+                        logLine("Picking difficulty: " .. CONFIG.Difficulty)
+                        pcall(function() queueRemote:FireServer("Pick", CONFIG.Difficulty) end)
+                    end
+                else
+                    if now - lastStartTime > 1.8 then
+                        lastStartTime = now
+                        logLine("Starting Culling Games (" .. CONFIG.Difficulty .. ")...")
+                        pcall(function() queueRemote:FireServer("Start", nil) end)
+                    end
+                end
+            elseif queueState and not queueState.isOwner then
+                -- Joined someone else's pod -> leave & get our own pod so we control Extreme difficulty
+                updateHud("In another player's pod -> leaving...")
+                logLine("Not pod owner -> leaving pod to grab own pod")
+                pcall(function() queueRemote:FireServer("Leave", nil) end)
+                queueState = nil
+                podJoinedAt = 0
+                task.wait(1.5)
+            else
+                attemptCount = attemptCount + 1
+                updateHud(string.format("Joining Culling Games pod...\nAttempt #%d", attemptCount))
+
+                local entered = false
+                if cvsRequest and cvsRequest:IsA("RemoteFunction") then
+                    local ok, res = pcall(function() return cvsRequest:InvokeServer("play") end)
+                    if ok and res ~= false then
+                        logLine("Invoked CursesVsSorcerers.Request('play')")
+                        entered = true
+                    end
+                end
+
+                if not entered or attemptCount % 3 == 0 then
+                    walkToFreePod()
+                end
+
+                -- Re-apply settings once in case profile loaded slightly late
+                if attemptCount == 3 then
+                    applyGameSettings(false)
+                end
+                task.wait(2.5)
+            end
+        else
+            updateHud("PAUSED in Lobby")
+            task.wait(0.8)
+        end
+        task.wait(0.35)
+    end
+end
+
+-- ============================================================================
+-- 5. MATCH SOLVER DATA TABLES (VERIFIED FROM Registry & CullingGames.Config)
+-- ============================================================================
+
+-- Exact verified unit specs from Registry.Units (zero runtime RegistryAPI/BuffLib dependency!)
+-- Note: actual world radius in studs = Range * 0.625 (verified from BuffLib.lua:609 & AutoPlay.Engine.lua:1073)
+-- Embedded verified PostU4Rebalance + RegistryOverrides unit data (100% matches live server stats, prices, caps & Air/Ground!)
+local RANGE_TO_STUDS = 0.625
+local UNIT_DATA = {
+    ["Speedwagon"]    = { price = 750,  cap = 1, radius = 2.0,  baseRange = 10,   maxRange = 15, placeType = "Ground", aoeType = "Circle", aoeSize = 0,  upgrades = { 1000, 2500, 4250, 6000, 7500, 8000, 10000 } },
+    ["Gojo [Reborn]"] = { price = 4000, cap = 1, radius = 1.25, baseRange = 28,   maxRange = 42, placeType = "Ground", aoeType = "Cone",   aoeSize = 65, upgrades = { 5000, 8000, 11500, 15500, 20500, 27000, 35000 } },
+    ["Toji [Evo]"]    = { price = 1250, cap = 2, radius = 1.25, baseRange = 18.5, maxRange = 29, placeType = "Ground", aoeType = "Circle", aoeSize = 8,  upgrades = { 4850, 8000, 11000, 14100, 17150, 20350, 23300 } },
+    ["Yuta [Evo]"]    = { price = 1350, cap = 1, radius = 1.25, baseRange = 20,   maxRange = 34, placeType = "Ground", aoeType = "Circle", aoeSize = 5,  upgrades = { 3100, 4750, 6400, 8050, 9700, 11400, 13050, 14700 } },
+    ["Geto [Evo]"]    = { price = 5000, cap = 1, radius = 1.25, baseRange = 22,   maxRange = 35, placeType = "Ground", aoeType = "Circle", aoeSize = 10, upgrades = { 6550, 10050, 13550, 17050, 20550, 23950, 27450, 30850 } },
+    ["Sukuna"]        = { price = 1500, cap = 2, radius = 1.25, baseRange = 22,   maxRange = 36, placeType = "Ground", aoeType = "Line",   aoeSize = 10, upgrades = { 3800, 5800, 7850, 9850, 11900, 13900, 15950, 17950 } },
+    ["Itadori [Evo]"] = { price = 1150, cap = 2, radius = 1.25, baseRange = 18,   maxRange = 30, placeType = "Ground", aoeType = "Circle", aoeSize = 15, upgrades = { 3250, 5000, 6700, 8450, 10150, 11900, 13600, 15300 } },
+    ["Todo [Evo]"]    = { price = 1250, cap = 3, radius = 1.25, baseRange = 20,   maxRange = 31, placeType = "Ground", aoeType = "Circle", aoeSize = 15, upgrades = { 3050, 4700, 6250, 7900, 9500, 11050, 12700, 14250 } },
+    ["Nobara [Evo]"]  = { price = 1000, cap = 3, radius = 1.25, baseRange = 22,   maxRange = 34, placeType = "Air",    aoeType = "Line",   aoeSize = 10, upgrades = { 2400, 3650, 4900, 6200, 7450, 8700, 9950, 11250 } },
+    ["Mahito [Evo]"]  = { price = 1200, cap = 3, radius = 1.25, baseRange = 22,   maxRange = 32, placeType = "Ground", aoeType = "Cone",   aoeSize = 50, upgrades = { 2750, 4200, 5650, 7050, 8500, 9950, 11400, 12800 } },
+    ["Megumi [Evo]"]  = { price = 1000, cap = 3, radius = 1.25, baseRange = 22,   maxRange = 34, placeType = "Ground", aoeType = "Cone",   aoeSize = 30, upgrades = { 2350, 3600, 4850, 6100, 7400, 8650, 9900, 11150 } },
+    ["Jogo [Evo]"]    = { price = 950,  cap = 3, radius = 1.25, baseRange = 22,   maxRange = 34, placeType = "Ground", aoeType = "Circle", aoeSize = 10, upgrades = { 2250, 3450, 4650, 5850, 7050, 8250, 9450, 10600 } },
+    ["Nanami [Evo]"]  = { price = 1300, cap = 3, radius = 1.25, baseRange = 16,   maxRange = 29, placeType = "Ground", aoeType = "Circle", aoeSize = 8,  upgrades = { 1800, 2250, 3000, 3600, 5000, 6500, 7750, 8150 } },
+    ["Maki"]          = { price = 1000, cap = 3, radius = 1.25, baseRange = 18,   maxRange = 26, placeType = "Ground", aoeType = "Circle", aoeSize = 8,  upgrades = { 1800, 2050, 2250, 2500, 2750, 3000, 3200, 3450 } },
+    ["Takuma"]        = { price = 400,  cap = 3, radius = 1.25, baseRange = 18,   maxRange = 26, placeType = "Ground", aoeType = "Circle", aoeSize = 12, upgrades = { 700, 750, 750, 800, 850, 900, 900, 950 } },
+    ["Inumaki"]       = { price = 650,  cap = 4, radius = 1.25, baseRange = 15,   maxRange = 25, placeType = "Ground", aoeType = "Circle", aoeSize = 10, upgrades = { 850, 1000, 1250, 1300, 1850 } },
+}
+
+-- Power tier (0..100) calibrated from TRUE PostU4Rebalance DPS, Passives & Air/Boss utility!
+-- Note: Rare (Takuma 36.7 DPS), Epic (Inumaki 31.2 DPS) & Legendary (Maki 78.9 DPS) are 10x-46x weaker than Mythics -> ALL AutoRemoved from W1!
+local UNIT_TIERS = {
+    ["Gojo [Reborn]"] = 100, -- 1537.5 raw DPS, Range 42, Unlimited Void global stop, Bleed/Burn/Slow/Stun
+    ["Toji [Evo]"]    = 98,  -- +250% Boss dmg (=1540 Boss raw DPS) + Cursed Pistols Hybrid (100% vs W100 Flying!)
+    ["Yuta [Evo]"]    = 97,  -- 1217.8 raw DPS, Range 34, 10% crit +50% cdmg, cap 1->3 #1 Duplicator!
+    ["Geto [Evo]"]    = 95,  -- 987.3 raw DPS, Native Hybrid (100% vs W100 Flying!), Range 35, Uzumaki, cap 1->3!
+    ["Sukuna"]        = 94,  -- 534 raw -> 144K+ eDPS w/ 3 passives, Hybrid (100% vs Flying!), Range 36, Shrine
+    ["Itadori [Evo]"] = 88,  -- 824.4 raw DPS (#4 raw DPS in pool!) + Divergent Fist + Black Flash -> W1-W35 solo carry!
+    ["Todo [Evo]"]    = 86,  -- 786.0 raw DPS, Native Hybrid (100% vs W100 Flying!), Besto Frendo synergy
+    ["Nobara [Evo]"]  = 84,  -- 616.0 raw DPS, Air placement (100% vs W100 Flying!), Range 34
+    ["Mahito [Evo]"]  = 82,  -- 444.4 raw DPS, wide 50-deg Cone, 3 scaling passives, Range 32
+    ["Megumi [Evo]"]  = 78,  -- 430.0 raw DPS, Cone + Toad special, Range 34
+    ["Jogo [Evo]"]    = 76,  -- 360.0 raw DPS, Burn AoE + Blazing Trail (+25% dmg amp), Range 34
+    ["Nanami [Evo]"]  = 70,  -- 242.9 raw DPS, Weak Point debuff + Overtime
+    ["Maki"]          = 35,  -- PostU4: 78.9 DPS -> AutoRemoved from W1 (3x Itadori opener handles W1-W40 solo!)
+    ["Takuma"]        = 20,  -- PostU4: 36.7 DPS -> AutoRemoved from W1
+    ["Inumaki"]       = 10,  -- 31.2 DPS -> AutoRemoved from W1
+}
+
+-- Units whose SpecialAbility requires manual unit selection (do NOT call RegisterAutoUse / bare SpecialAbility)
+local MANUAL_SPECIAL_UNITS = {
+    ["Todo [Evo]"] = true, -- Boogie Woogie swaps 2 units
+    ["Yuta [Evo]"] = true, -- Cursed Mimicry requires selecting 1 ally
+}
+
+-- Hybrid & Air Anti-Air units (deal 100% full damage to W100 Kurourushi Flying; Ground deals 50%)
+local HYBRID_UNITS = {
+    ["Toji [Evo]"]   = true, -- Cursed Pistols AutoUse -> Hybrid!
+    ["Geto [Evo]"]   = true, -- Native Hybrid (987 raw DPS)
+    ["Sukuna"]       = true, -- Verified Hybrid in-game (144k+ eDPS, RNG 37.6!)
+    ["Todo [Evo]"]   = true, -- Native Hybrid (786 raw DPS)
+    ["Nobara [Evo]"] = true, -- Air unit (616 raw DPS, 100% vs Air!)
+}
+
+-- Dedicated single-target / boss-shredder units on W40-W99 boss waves
+-- (AoE wave-clearers Gojo/Sukuna/Todo/Nobara/Mahito/Jogo/Megumi stay on "First" so W60/W70 mob packs NEVER leak past bosses!)
+local BOSS_FOCUS_UNITS = {
+    ["Toji [Evo]"]    = true,
+    ["Yuta [Evo]"]    = true,
+    ["Geto [Evo]"]    = true,
+    ["Itadori [Evo]"] = true, -- Only first 2 copies lock Boss on W40-W99; copy #3 clears leaks on "First"!
+}
+
+-- Duplicator preference (Gojo [Reborn] cannot be duplicated; prioritize S-Tier Hybrid/Boss shredders!)
+local DUPLICATOR_PRIORITY = {
+    ["Toji [Evo]"]    = 100, -- 2->4 Toji: melts both Ground (+250% Boss) & Flying (Hybrid)!
+    ["Yuta [Evo]"]    = 98,  -- 1->3 Yuta: 1218 raw DPS + crit scaling
+    ["Geto [Evo]"]    = 96,  -- 1->3 Geto: 987 raw DPS + native Hybrid 100% vs W100 Flying!
+    ["Sukuna"]        = 94,  -- 2->4 Sukuna: 144k+ eDPS + Hybrid + Malevolent Shrine!
+    ["Itadori [Evo]"] = 86,  -- 824 raw DPS + Black Flash
+    ["Todo [Evo]"]    = 84,  -- 786 raw DPS + Hybrid
+    ["Nobara [Evo]"]  = 82,  -- 616 raw DPS + Air
+    ["Mahito [Evo]"]  = 78,
+}
+
+-- Guaranteed 3 Rules order (Rule selection is direct, no RNG!)
+local RULE_PRIORITY = {
+    "TraitHunter",      -- #1 (110 SP): 5%/kill free Trait Orb (~145 free orbs -> ~11 Miracle + ~11 Paladin!)
+    "CursedWealth",     -- #2 (145 SP): 2x kill Yen -> max Speedwagon + max entire 20-unit team early!
+    "BossSlayer",       -- #3 (180 SP): +25% dmg to all 11 Extreme bosses including 14M HP W100 Kurourushi!
+    "SharedStrength",   -- Fallback
+    "CursedEfficiency", -- Fallback
+    "LuckyUpgrade",     -- Fallback
+    "LoneWolf",         -- Fallback
+}
+
+-- Augment priority (pick best of 3 offered; strictly avoid GodlyPact/HeavenlyRestriction/Greed)
+local AUGMENT_SCORES = {
+    BlackFlashFever     = 100, -- Insane scaling crits (250%->400%)
+    CursedJackpot       = 96,  -- -50% SPA (2x speed!) + 2x SP -> 5-8 extra recruits & faster clear!
+    SoulCollector       = 94,  -- ~29 free permanent stat enhancements over 100 Extreme waves
+    YouAreMe            = 84,  -- 25% kills rise as 2x allies stalling/chipping
+    TenderSouls         = 80,  -- Crit stun 0.5s x4 slows W100 Kurourushi Flying (Speed 3.5!) & bosses
+    BestoFrendo         = 74,  -- Free Yuji + Todo + 35% follow-up
+    CursedAura          = 64,  -- Passive AoE chip
+    TheStrongest        = 58,  -- +100% strongest, -30% others
+    CursedInheritance   = 50,  -- Sell transfer
+    DoYouFeelLucky      = 42,  -- 50% gamble
+    Greed               = 20,  -- -20% dmg penalty (avoid)
+    HeavenlyRestriction = 15,  -- Anti-synergy with TraitHunter (avoid)
+    GodlyPact           = 1,   -- Sacrifices whole board -> vulnerable to W100 Kurourushi stun (never pick unless forced)
+}
+
+-- Trait score table (covers BOTH internal names & DisplayNames)
+local TRAIT_SCORES = {
+    ["Miracle D"]   = 100, ["Miracle IV"]  = 100,
+    ["Miracle B"]   = 98,  ["Miracle II"]  = 98,
+    ["Miracle A"]   = 96,  ["Miracle I"]   = 96,
+    ["Miracle C"]   = 95,  ["Miracle III"] = 95,
+    ["Miracle"]     = 90,
+    ["Paladin"]     = 84,
+    ["Demon"]       = 78,
+    ["Slayer"]      = 75,
+    ["Ethereal"]    = 66,
+    ["Heavenly"]    = 62,
+    ["Exploder"]    = 46,
+    ["Anubis"]      = 42,
+    ["Archer"]      = 38,
+    ["Jackpot"]     = 34,
+    ["Warrior3"]    = 28,  ["Warrior III"] = 28,
+    ["Agile3"]      = 26,  ["Agile III"]   = 26,
+    ["Sniper3"]     = 24,  ["Sniper III"]  = 24,
+    ["Wealth"]      = 20,
+    ["Warrior2"]    = 18,  ["Warrior II"]  = 18,
+    ["Agile2"]      = 16,  ["Agile II"]    = 16,
+    ["Sniper2"]     = 14,  ["Sniper II"]   = 14,
+    ["Warrior1"]    = 10,  ["Warrior I"]   = 10,
+    ["Agile1"]      = 9,   ["Agile I"]     = 9,
+    ["Sniper1"]     = 8,   ["Sniper I"]    = 8,
+    ["Potential"]   = 5,
+    [""]            = 0,
+}
+
+local FARM_TRAIT_SCORES = {
+    ["Jackpot"]   = 100, -- 1.5x FarmMoneyMult -> 18,750 Yen/wave!
+    ["Wealth"]    = 82,  -- 1.25x MoneyMult
+    ["Miracle C"] = 78,  ["Miracle III"] = 78,
+}
+
+local DOT_UNITS = {
+    ["Gojo [Reborn]"] = true,
+    ["Jogo [Evo]"]    = true,
+    ["Sukuna"]        = true,
+    ["Mahito [Evo]"]  = true,
+}
+
+local BOSS_WAVES = {
+    [20] = true, [40] = true, [50] = true, [60] = true,
+    [70] = true, [80] = true, [90] = true, [100] = true,
+}
+
+local function getTraitScore(traitName, unitName)
+    local t = tostring(traitName or "")
+    if unitName == "Speedwagon" then
+        return FARM_TRAIT_SCORES[t] or 0
+    end
+    local score = TRAIT_SCORES[t]
+    if not score then
+        if string.find(t, "Miracle", 1, true) then
+            score = 95
+        elseif string.find(t, "Paladin", 1, true) then
+            score = 84
+        else
+            score = 0
+        end
+    end
+    if t == "Ethereal" and DOT_UNITS[unitName] then
+        score = 76
+    end
+    return score
+end
+
+local function getTraitDpsMultiplier(traitName)
+    local t = tostring(traitName or "")
+    if t == "Miracle D" or t == "Miracle IV" or t == "Miracle B" or t == "Miracle II" then return 4.8 end
+    if t == "Miracle A" or t == "Miracle I" or t == "Miracle C" or t == "Miracle III" then return 4.5 end
+    if t == "Miracle" then return 3.5 end
+    if t == "Paladin" then return 2.8 end
+    if t == "Demon" then return 2.3 end
+    if t == "Slayer" then return 1.8 end
+    if t == "Ethereal" or t == "Heavenly" then return 1.45 end
+    return 1.0
+end
+
+local function getUnitTier(unitName)
+    return UNIT_TIERS[unitName] or 60
+end
+
+-- ============================================================================
+-- 6. MATCH MODULE (PlaceId 87213590469285 / IsLobby == false)
+-- ============================================================================
+local function runMatch()
+    buildHud("MATCH")
+    logLine("Match detected — initializing Culling Games Extreme solver...")
+
+    -- Load core game modules safely
+    local libs = ReplicatedStorage:WaitForChild("Libs", 20)
+    local events = ReplicatedStorage:WaitForChild("Events", 20)
+    local unitEvent = events and events:WaitForChild("Unit", 15)
+    local voteEvent = events and events:WaitForChild("VoteEvent", 15)
+    local endGameEvent = events and events:WaitForChild("EndGame", 15)
+
+    local cgFolder = ReplicatedStorage:WaitForChild("CullingGames", 20)
+    local cgRemotes = cgFolder and cgFolder:WaitForChild("Remotes", 15)
+    local cgRequest = cgRemotes and cgRemotes:WaitForChild("Request", 15)
+    local cgSync = cgRemotes and cgRemotes:WaitForChild("Sync", 15)
+    local cgConfig = safeRequire(cgFolder and cgFolder:FindFirstChild("Config"))
+
+    local GameStore = safeRequire(ReplicatedStorage:WaitForChild("GameStore", 15))
+    local Packets = safeRequire(ReplicatedStorage:FindFirstChild("Packets"))
+    local PlacementCheck = safeRequire(libs and libs:FindFirstChild("PlacementCheck"))
+    local RegistryAPI = safeRequire(libs and libs:FindFirstChild("RegistryAPI"))
+    local BuffLib = safeRequire(libs and libs:FindFirstChild("BuffLib"))
+    local DataAccessClient = safeRequire(libs and libs:FindFirstChild("DataAccessAPIClient"))
+
+    local notSavable = LocalPlayer:WaitForChild("notSavable", 20)
+    local moneyVal = notSavable and notSavable:WaitForChild("money", 20)
+
+    -- Apply all required settings + ChaosMode + LowGFX
+    task.wait(1.5)
+    applyGameSettings(true)
+
+    -- Live synced CullingGames state
+    local cgState = nil
+    local runNumber = 1
+    local winsCount = 0
+    local lossesCount = 0
+    local lastResultStr = "-"
+    local matchFinishedHandled = false
+    local lastWaveSeen = 0
+    local badSpots = {} -- ["rx:rz"] = expireClock
+    local lastActionCooldowns = {}
+    local farmSoldThisRun = false
+    local totalOrbsSpent = 0
+    local localTraitLock = {} -- [iuuid] = { trait = string, setAt = os.clock() } prevents 0.5s cgSync race from EVER overwriting Paladin/Miracle!
+    local syncVersion = 0
+    local lastOrbSyncVersion = -1
+    local speedGear = 1 -- 1 = Chaos(100), 2 = Chaos(50), 3 = Safe 2x (Chaos OFF + 2x Speed)
+
+    local function canAct(key, cd)
+        local now = os.clock()
+        if (lastActionCooldowns[key] or 0) > now then
+            return false
+        end
+        lastActionCooldowns[key] = now + cd
+        return true
+    end
+
+    local function resetRunState()
+        matchFinishedHandled = false
+        table.clear(badSpots)
+        table.clear(lastActionCooldowns)
+        table.clear(localTraitLock)
+        farmSoldThisRun = false
+        totalOrbsSpent = 0
+        lastOrbSyncVersion = -1
+        speedGear = 1
+        runNumber = runNumber + 1
+        logLine("New run detected (#" .. runNumber .. ") — state reset")
+        task.delay(1.0, function()
+            if alive then applyGameSettings(true) end
+        end)
+    end
+
+    if cgSync and cgSync:IsA("RemoteEvent") then
+        trackConn(cgSync.OnClientEvent:Connect(function(payload)
+            if type(payload) == "table" then
+                cgState = payload
+                syncVersion = syncVersion + 1
+            end
+        end))
+    end
+
+    if endGameEvent and endGameEvent:IsA("RemoteEvent") then
+        trackConn(endGameEvent.OnClientEvent:Connect(function(won, elapsed, _stars, rewards, starRewards, _xp, unitDrops)
+            local okW, gw = pcall(function() return GameStore and GameStore.get("CurrentWave") end)
+            local w = (okW and tonumber(gw) and tonumber(gw) > 0) and tonumber(gw) or lastWaveSeen
+            local okHp, ghp = pcall(function() return GameStore and GameStore.get("BaseHP") end)
+            local endHp = (okHp and tonumber(ghp)) or 0
+            local sec = tonumber(elapsed) or 0
+            local timeStr = string.format("%d:%02d", math.floor(sec / 60), math.floor(sec % 60))
+            if won then
+                winsCount = winsCount + 1
+                lastResultStr = "WIN " .. timeStr
+            else
+                lossesCount = lossesCount + 1
+                lastResultStr = "L W" .. tostring(w)
+            end
+            local totalRuns = math.max(1, winsCount + lossesCount)
+            local wrPct = math.floor((winsCount / totalRuns) * 100 + 0.5)
+
+            local rList = (cgState and type(cgState.rules) == "table" and #cgState.rules > 0) and table.concat(cgState.rules, ", ") or "-"
+            local aList = (cgState and type(cgState.augments) == "table" and #cgState.augments > 0) and table.concat(cgState.augments, ", ") or "-"
+            local uSummary = {}
+            local miracleCnt, paladinCnt = 0, 0
+            if cgState and type(cgState.placed) == "table" then
+                for _, p in ipairs(cgState.placed) do
+                    if not p.economy then
+                        local tr = tostring(p.trait or "")
+                        if string.find(tr, "Miracle", 1, true) then
+                            miracleCnt = miracleCnt + 1
+                        elseif string.find(tr, "Paladin", 1, true) then
+                            paladinCnt = paladinCnt + 1
+                        end
+                        table.insert(uSummary, string.format("%s(L%d:%s)", tostring(p.unit), tonumber(p.upgrade) or 0, tr))
+                    end
+                end
+            end
+
+            -- Parse EndGame rewards (Currencies, Items, Units)
+            local rewardParts = {}
+            local function collectRewardPool(pool)
+                if type(pool) ~= "table" then return end
+                for cat, tbl in pairs(pool) do
+                    if type(tbl) == "table" and (cat == "Currencies" or cat == "Items" or cat == "Units") then
+                        for k, v in pairs(tbl) do
+                            if type(v) == "number" and v > 0 then
+                                table.insert(rewardParts, string.format("+%d %s", v, tostring(k)))
+                            elseif type(v) == "string" then
+                                table.insert(rewardParts, tostring(v))
+                            end
+                        end
+                    end
+                end
+            end
+            collectRewardPool(rewards)
+            collectRewardPool(starRewards)
+            if type(unitDrops) == "table" then
+                for _, u in ipairs(unitDrops) do
+                    if type(u) == "string" then
+                        table.insert(rewardParts, "+1 " .. u)
+                    elseif type(u) == "table" and u.Name then
+                        table.insert(rewardParts, "+1 " .. tostring(u.Name))
+                    end
+                end
+            end
+            local rewardText = (#rewardParts > 0) and table.concat(rewardParts, ", ") or (won and "25,000 Cursed Coin, 10 JJK Capsule" or "Checkpoint rewards")
+
+            logLine(string.format("END GAME: %s | Wave %s | Time %.1fs | Run #%d (W:%d L:%d) | R:[%s] | A:[%s] | Units(%d): %s",
+                won and "VICTORY!" or "DEFEAT", tostring(w), sec, runNumber, winsCount, lossesCount,
+                rList, aList, #uSummary, table.concat(uSummary, " ")))
+
+            -- Send Discord webhook report if getgenv().webhook is configured
+            local boardText = table.concat(uSummary, " · ")
+            if #boardText > 950 then
+                boardText = string.sub(boardText, 1, 947) .. "..."
+            end
+            sendDiscordWebhook({
+                title = won and "Culling Games Extreme — VICTORY" or ("Culling Games Extreme — DEFEAT (W" .. tostring(w) .. ")"),
+                color = won and 3066993 or 15158332,
+                fields = {
+                    { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
+                    { name = "Wave / Time", value = string.format("W%s/100 · %s · HP %d", tostring(w), timeStr, endHp), inline = true },
+                    { name = "Session WR", value = string.format("W:%d / L:%d (%d%%) · #%d", winsCount, lossesCount, wrPct, runNumber), inline = true },
+                    { name = "Rewards", value = rewardText, inline = false },
+                    { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
+                    { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
+                },
+                footer = { text = string.format("CG Extreme Auto v3.2 · Gear %d · Orbs %d", speedGear, totalOrbsSpent) },
+                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+            })
+
+            matchFinishedHandled = true
+            if CONFIG.Enabled and voteEvent then
+                task.delay(1.8, function()
+                    if alive and CONFIG.Enabled then
+                        logLine("Sending GameFinish -> Restart (AutoRetry backup)")
+                        pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
+                    end
+                end)
+            end
+        end))
+    end
+
+    -- Guard against ChaosMode getting turned off mid-load (ONLY while speedGear < 3; Gear 3 intentionally uses 2x Speed!)
+    local chaosSync = events and events:FindFirstChild("ChaosModeSync")
+    if chaosSync and chaosSync:IsA("RemoteEvent") then
+        trackConn(chaosSync.OnClientEvent:Connect(function(isChaosOn)
+            if alive and CONFIG.Enabled and speedGear < 3 and isChaosOn == false and canAct("forceChaosOn", 4.0) then
+                logLine("ChaosModeSync reported OFF -> re-enabling ChaosMode + 1x speed")
+                task.spawn(applyGameSettings, true)
+            end
+        end))
+    end
+
+    -- Dynamic 3-Gear Speed Controller (Full Chaos W1-W100 when healthy + Emergency 2x Brake ONLY if BaseHP <= 30!):
+    --   Gear 1 (W1-W59):  ChaosMode ON, ChaosEnemyCap = 100 (full turbo)
+    --   Gear 2 (W60-W100): ChaosMode ON, ChaosEnemyCap = 60  (fast late-game Chaos without 100-mob pileups)
+    --   Gear 3 (EMERGENCY ONLY: W50+ & BaseHP <= 30, or W >= Safe2xWave): ChaosMode OFF + 2x Speed -> saves critical runs!
+    local settingsEvent = events and events:FindFirstChild("SettingsEvent")
+    local speedReqEvent = events and events:FindFirstChild("GameSpeedRequest")
+    local function updateSpeedGear(wave, baseHp)
+        if not settingsEvent then return end
+        local wantGear = 1
+        if wave >= CONFIG.Safe2xWave or (wave >= 50 and baseHp <= CONFIG.Emergency2xHp) then
+            wantGear = 3
+        elseif wave >= CONFIG.ChaosCapMidWave then
+            wantGear = 2
+        end
+        if wantGear > speedGear and canAct("speedGear", 3.0) then
+            speedGear = wantGear
+            if wantGear == 2 then
+                pcall(function()
+                    settingsEvent:FireServer({
+                        ChaosMode = true,
+                        AutoSkip = true,
+                        ChaosEnemyCap = 60,
+                    })
+                end)
+                logLine("Gear 2 (W" .. wave .. "): ChaosEnemyCap -> 60 (fast late Chaos)")
+            elseif wantGear == 3 then
+                pcall(function()
+                    settingsEvent:FireServer({
+                        ChaosMode = false,
+                        AutoSkip = true,
+                        AutoSkipBeforeChaos = true,
+                        AutoSpeed2x = false,
+                    })
+                end)
+                task.delay(0.35, function()
+                    if alive and speedGear == 3 and speedReqEvent then
+                        pcall(function() speedReqEvent:FireServer(2) end)
+                    end
+                end)
+                logLine("Gear 3 (W" .. wave .. ", HP:" .. baseHp .. "): Chaos OFF -> Safe 2x Speed!")
+            end
+        elseif speedGear == 3 and speedReqEvent and GameStore and canAct("ensure2x", 6.0) then
+            local okSpd, curSpd = pcall(GameStore.get, "GameSpeed")
+            if okSpd and tonumber(curSpd) == 1 then
+                pcall(function() speedReqEvent:FireServer(2) end)
+            end
+        end
+    end
+
+    -- Non-blocking timeout-protected wrapper for CullingGames.Remotes.Request (never hangs main loop!)
+    local function cgInvoke(payload)
+        if not cgRequest then return { ok = false, message = "No Request remote" } end
+        local done = false
+        local result = { ok = false, message = "Timeout" }
+        task.spawn(function()
+            local ok, res = pcall(function()
+                return cgRequest:InvokeServer(payload)
+            end)
+            if ok and type(res) == "table" then
+                result = res
+            else
+                result = { ok = false, message = ok and "Bad response" or tostring(res) }
+            end
+            done = true
+        end)
+        local t0 = os.clock()
+        while not done and (os.clock() - t0) < 3.5 do
+            task.wait(0.05)
+        end
+        return result
+    end
+
+    -- ---- Live Game Data Readers ----
+    local function getWave()
+        if not GameStore then return 0 end
+        local ok, w = pcall(GameStore.get, "CurrentWave")
+        return (ok and tonumber(w)) or 0
+    end
+
+    local function isGameStarted()
+        if not GameStore then return false end
+        local ok, v = pcall(GameStore.get, "GameStarted")
+        return ok and v == true
+    end
+
+    local function isGameFinished()
+        if not GameStore then return false end
+        local ok, v = pcall(GameStore.get, "GameFinished")
+        return ok and v == true
+    end
+
+    local function canSkipWave()
+        if not GameStore then return false end
+        local ok, v = pcall(GameStore.get, "CanSkip")
+        return ok and v == true
+    end
+
+    local function getBaseHP()
+        if not GameStore then return 100 end
+        local ok, v = pcall(GameStore.get, "BaseHP")
+        return (ok and tonumber(v)) or 100
+    end
+
+    local function getYen()
+        return (moneyVal and tonumber(moneyVal.Value)) or 0
+    end
+
+    local function getSlotbar()
+        if not DataAccessClient then return {} end
+        local ok, sb = pcall(function()
+            return DataAccessClient:GetAPI():GetLocalProfileClass():GetField("Slotbar")
+        end)
+        return (ok and type(sb) == "table") and sb or {}
+    end
+
+    local function getUnitReg(unitName)
+        if RegistryAPI and RegistryAPI.registry and RegistryAPI.registry.Units then
+            local ok, u = pcall(function()
+                return RegistryAPI.registry.Units[unitName]
+            end)
+            if ok and type(u) == "table" then
+                return u
+            end
+        end
+        return nil
+    end
+
+    local function getOwnedPlacedModels()
+        local out = {}
+        local folder = workspace:FindFirstChild("UnitsPlaced")
+        if not folder then return out end
+        for _, m in ipairs(folder:GetChildren()) do
+            if m:IsA("Model") then
+                local cfg = m:FindFirstChild("configuration")
+                local owner = cfg and cfg:FindFirstChild("Owner")
+                if owner and owner.Value == LocalPlayer.Name then
+                    table.insert(out, m)
+                end
+            end
+        end
+        return out
+    end
+
+    local function getCullingPlaceBonus(unitName)
+        local raw = LocalPlayer:GetAttribute("CullingPlaceBonus")
+        if type(raw) ~= "string" or raw == "" then return 0 end
+        local ok, tbl = pcall(HttpService.JSONDecode, HttpService, raw)
+        if ok and type(tbl) == "table" and type(tbl[unitName]) == "number" then
+            return tbl[unitName]
+        end
+        return 0
+    end
+
+    local function getUnitMaxCap(unitName)
+        local udata = UNIT_DATA[unitName]
+        local baseCap
+        if cgConfig and unitName == cgConfig.YUJI then
+            baseCap = cgConfig.YUJI_CAP or 2
+        elseif udata then
+            baseCap = udata.cap
+        else
+            local reg = getUnitReg(unitName)
+            if reg and reg.configuration and type(reg.configuration.MaxPlacementAmount) == "number" then
+                baseCap = reg.configuration.MaxPlacementAmount
+            else
+                baseCap = 1
+            end
+        end
+        return baseCap + getCullingPlaceBonus(unitName)
+    end
+
+    local function countPlacedByName(placedModels, unitName)
+        local n = 0
+        for _, m in ipairs(placedModels) do
+            if m.Name == unitName and m:GetAttribute("CullingGodly") ~= true then
+                n = n + 1
+            end
+        end
+        return n
+    end
+
+    local function getPriceMultiplier()
+        local mult = 1
+        if GameStore then
+            local ok, m = pcall(GameStore.get, "PriceMultiplier")
+            if ok and tonumber(m) and tonumber(m) > 0 then mult = tonumber(m) end
+        end
+        return mult
+    end
+
+    local function getPlacementPrice(slotKey, unitName)
+        -- First try live Slotbar UI Yen label (reflects discounts/multipliers)
+        local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        local main = pg and pg:FindFirstChild("Main")
+        local sb = main and main:FindFirstChild("Slotbar")
+        local slotFrame = sb and sb:FindFirstChild(slotKey)
+        local yenLbl = slotFrame and slotFrame:FindFirstChild("Yen")
+        if yenLbl and yenLbl:IsA("TextLabel") then
+            local num = tonumber((string.gsub(yenLbl.Text, "[^%d%.]", "")))
+            if num and num > 0 then return num end
+        end
+        -- Embedded verified UNIT_DATA (no RegistryAPI call required)
+        local udata = UNIT_DATA[unitName]
+        local base = udata and udata.price
+        if not base then
+            local reg = getUnitReg(unitName)
+            base = (reg and reg.configuration and tonumber(reg.configuration.PlacementPrice)) or 1000
+        end
+        return math.ceil(base * getPriceMultiplier())
+    end
+
+    local function getCurrentAndMaxUpgrade(model)
+        local cfg = model:FindFirstChild("configuration")
+        local curUpg = cfg and cfg:FindFirstChild("CurrentUpgrade")
+        local lvl = (curUpg and tonumber(curUpg.Value)) or 0
+        local udata = UNIT_DATA[model.Name]
+        if udata and type(udata.upgrades) == "table" then
+            return lvl, #udata.upgrades
+        end
+        local reg = getUnitReg(model.Name)
+        local upgs = reg and reg.configuration and reg.configuration.UpgradesInfo
+        local maxUpg = (type(upgs) == "table" and #upgs) or 0
+        return lvl, maxUpg
+    end
+
+    local function getUpgradePrice(model)
+        local lvl, maxLvl = getCurrentAndMaxUpgrade(model)
+        if lvl >= maxLvl then return nil end
+        -- Fast, non-yielding lookup using embedded verified UNIT_DATA (avoids BuffLib WaitForChild hangs!)
+        local udata = UNIT_DATA[model.Name]
+        if udata and type(udata.upgrades) == "table" and udata.upgrades[lvl + 1] then
+            local basePrice = udata.upgrades[lvl + 1]
+            local mult = getPriceMultiplier()
+            -- Account for Philanthropist (-15% Speedwagon aura) & Vow/Majin multipliers if present
+            local philDelta = (model:GetAttribute("PhilanthropistBuff") == true) and -0.15 or 0
+            local vowMult = tonumber(model:GetAttribute("VowUpgradePriceMultiplier")) or 1
+            local majinMult = tonumber(model:GetAttribute("MajinUpgradePriceMultiplier")) or 1
+            return math.round(basePrice * math.max(0.1, mult + philDelta + (vowMult - 1) + (majinMult - 1)))
+        end
+        if BuffLib and type(BuffLib.GetUpgradePrice) == "function" then
+            local ok, price = pcall(function() return BuffLib:GetUpgradePrice(model) end)
+            if ok and type(price) == "number" and price > 0 then return price end
+        end
+        local reg = getUnitReg(model.Name)
+        local upgs = reg and reg.configuration and reg.configuration.UpgradesInfo
+        if type(upgs) == "table" and upgs[lvl + 1] then
+            return tonumber(upgs[lvl + 1].UpgradePrice)
+        end
+        return nil
+    end
+
+    -- Build lookup iuuid -> sync placed info (trait, economy, copy uuid)
+    local function getSyncPlacedMap()
+        local map = {}
+        if cgState and type(cgState.placed) == "table" then
+            for _, p in ipairs(cgState.placed) do
+                if type(p.iuuid) == "string" then
+                    map[p.iuuid] = p
+                end
+            end
+        end
+        return map
+    end
+
+    local function hasRule(ruleId)
+        return cgState and type(cgState.rules) == "table" and table.find(cgState.rules, ruleId) ~= nil
+    end
+
+    local function hasAugment(augId)
+        return cgState and type(cgState.augments) == "table" and table.find(cgState.augments, augId) ~= nil
+    end
+
+    -- ============================================================================
+    -- 7. DYNAMIC PATH PROJECTION & SMART PLACEMENT ENGINE (TOKYO COLONY)
+    -- ============================================================================
+    local sampledPath = {} -- array of { pos = Vector3, t = 0..1 }
+    local pathBuilt = false
+
+    local function buildPathSamples()
+        table.clear(sampledPath)
+        local laneFolder = nil
+        local mp = workspace:FindFirstChild("MultiPath")
+        if mp then
+            laneFolder = mp:FindFirstChild("1")
+            if not laneFolder then
+                for _, ch in ipairs(mp:GetChildren()) do
+                    if tonumber(ch.Name) and ch:GetAttribute("Locked") ~= true then
+                        laneFolder = ch
+                        break
+                    end
+                end
+            end
+        end
+        if not laneFolder then
+            laneFolder = workspace:FindFirstChild("Path")
+        end
+        if not laneFolder then return false end
+
+        local nodes = {}
+        for _, ch in ipairs(laneFolder:GetChildren()) do
+            if tonumber(ch.Name) then table.insert(nodes, ch) end
+        end
+        table.sort(nodes, function(a, b) return tonumber(a.Name) < tonumber(b.Name) end)
+        if #nodes == 0 then return false end
+
+        local rawPts = {}
+        local function pushPt(v)
+            if typeof(v) == "Vector3" and (#rawPts == 0 or (rawPts[#rawPts] - v).Magnitude > 0.2) then
+                table.insert(rawPts, v)
+            end
+        end
+
+        local starter = nodes[1]:FindFirstChild("Starter")
+        if starter and starter:IsA("BasePart") then pushPt(starter.Position) end
+
+        for _, n in ipairs(nodes) do
+            local cs = n:FindFirstChild("CornerStart")
+            local c  = n:FindFirstChild("Corner")
+            local ce = n:FindFirstChild("CornerEnd")
+            if cs and c and ce and cs:IsA("BasePart") and c:IsA("BasePart") and ce:IsA("BasePart") then
+                pushPt(cs.Position)
+                for step = 1, 4 do
+                    local u = step / 4
+                    local p = cs.Position * ((1 - u) ^ 2) + c.Position * (2 * (1 - u) * u) + ce.Position * (u ^ 2)
+                    pushPt(p)
+                end
+            elseif c and c:IsA("BasePart") then
+                pushPt(c.Position)
+            end
+        end
+
+        local endPt = nodes[#nodes]:FindFirstChild("End")
+        if endPt and endPt:IsA("BasePart") then pushPt(endPt.Position) end
+        if #rawPts < 2 then return false end
+
+        -- Resample evenly along polyline (~65 points)
+        local cumLen = { 0 }
+        local totalLen = 0
+        for i = 2, #rawPts do
+            totalLen = totalLen + (rawPts[i] - rawPts[i - 1]).Magnitude
+            cumLen[i] = totalLen
+        end
+        if totalLen < 1 then return false end
+
+        local N = 64
+        for s = 0, N do
+            local dist = (s / N) * totalLen
+            for i = 2, #rawPts do
+                if dist <= cumLen[i] or i == #rawPts then
+                    local seg = math.max(0.001, cumLen[i] - cumLen[i - 1])
+                    local alpha = math.clamp((dist - cumLen[i - 1]) / seg, 0, 1)
+                    table.insert(sampledPath, {
+                        pos = rawPts[i - 1]:Lerp(rawPts[i], alpha),
+                        t = s / N,
+                    })
+                    break
+                end
+            end
+        end
+        pathBuilt = true
+        logLine(string.format("Path projected: %d samples (total %.0f studs)", #sampledPath, totalLen))
+        return true
+    end
+
+    local function makePlacementRayParams(placementType)
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Include
+        rp.IgnoreWater = true
+        local list = {}
+        -- Raycast directly onto PlacementArea folders so overhead trees/props in Map don't mask ground spots;
+        -- official PlacementCheck.check() subsequently validates against Map + GroundPlacements + AirPlacements!
+        if placementType == "Ground" or placementType == "Hybrid" then
+            local g = workspace:FindFirstChild("GroundPlacements")
+            if g then table.insert(list, g) end
+        end
+        if placementType == "Air" or placementType == "Hybrid" then
+            local a = workspace:FindFirstChild("AirPlacements")
+            if a then table.insert(list, a) end
+        end
+        rp.FilterDescendantsInstances = list
+        return rp
+    end
+
+    local function isSpotBlacklisted(x, z)
+        local key = tostring(math.round(x * 2)) .. ":" .. tostring(math.round(z * 2))
+        local exp = badSpots[key]
+        if exp and exp > os.clock() then return true end
+        if exp then badSpots[key] = nil end
+        return false
+    end
+
+    local function blacklistSpot(pos)
+        local key = tostring(math.round(pos.X * 2)) .. ":" .. tostring(math.round(pos.Z * 2))
+        badSpots[key] = os.clock() + 20
+    end
+
+    local function validateSpotAt(x, z, baseY, radius, height, placementType, rayParams)
+        if isSpotBlacklisted(x, z) then return nil end
+        local origin = Vector3.new(x, baseY + (placementType == "Air" and 34 or 16), z)
+        local hit = workspace:Raycast(origin, Vector3.new(0, -180, 0), rayParams)
+        if not hit or not hit.Instance or hit.Instance.Name ~= "PlacementArea" then
+            return nil
+        end
+        local parent = hit.Instance.Parent
+        local isG = parent == workspace:FindFirstChild("GroundPlacements")
+        local isA = parent == workspace:FindFirstChild("AirPlacements")
+        if placementType == "Ground" and not isG then return nil end
+        if placementType == "Air" and not isA then return nil end
+        if placementType == "Hybrid" and not (isG or isA) then return nil end
+
+        local pos = hit.Position
+        if PlacementCheck and type(PlacementCheck.check) == "function" then
+            local ok, valid = pcall(PlacementCheck.check, pos + Vector3.new(0, 1, 0), radius, height, placementType)
+            if ok and valid == true then
+                return pos
+            end
+            return nil
+        end
+        return pos
+    end
+
+    local function distToPathXZ(x, z)
+        local best = math.huge
+        for i = 1, #sampledPath do
+            local p = sampledPath[i].pos
+            local d = Vector2.new(x - p.X, z - p.Z).Magnitude
+            if d < best then best = d end
+        end
+        return best
+    end
+
+    local function pathCoverageScore(pos, rangeStuds)
+        local count = 0
+        local r2 = rangeStuds * rangeStuds
+        for _, pt in ipairs(sampledPath) do
+            local dx = pt.pos.X - pos.X
+            local dz = pt.pos.Z - pos.Z
+            if (dx * dx + dz * dz) <= r2 then
+                -- Speedrun weighting: heavily favor spawn/front coverage (kills waves 10-15s faster!)
+                local w = (pt.t <= 0.28) and 1.45 or ((pt.t <= 0.56) and 1.15 or 0.7)
+                count = count + w
+            end
+        end
+        return count
+    end
+
+    -- AoE Geometry Alignment Score (Line shoots straight down long road segments; Cone sweeps widest road bend!)
+    local function aoeGeometryScore(pos, rangeStuds, aoeType, aoeSize)
+        if aoeType ~= "Line" and aoeType ~= "Cone" then return 0 end
+        local inRange = {}
+        local r2 = rangeStuds * rangeStuds
+        for _, pt in ipairs(sampledPath) do
+            local dx = pt.pos.X - pos.X
+            local dz = pt.pos.Z - pos.Z
+            local d2 = dx * dx + dz * dz
+            if d2 <= r2 and d2 > 0.25 then
+                local len = math.sqrt(d2)
+                table.insert(inRange, { dx = dx, dz = dz, ux = dx / len, uz = dz / len })
+            end
+        end
+        if #inRange < 2 then return 0 end
+
+        local bestHits = 0
+        if aoeType == "Line" then
+            -- Half-width in world studs (Line size 10 -> ~4.0-stud half-corridor)
+            local halfW = math.max(2.5, (aoeSize or 10) * RANGE_TO_STUDS * 0.55)
+            for i = 1, #inRange, 2 do
+                local d = inRange[i]
+                local hits = 0
+                for _, q in ipairs(inRange) do
+                    local proj = q.dx * d.ux + q.dz * d.uz
+                    if proj > 0 then
+                        local perp = math.abs(q.dx * (-d.uz) + q.dz * d.ux)
+                        if perp <= halfW then
+                            hits = hits + 1
+                        end
+                    end
+                end
+                if hits > bestHits then bestHits = hits end
+            end
+            return bestHits * 16 -- Huge reward for corners looking straight down a long road segment!
+        else
+            -- Cone (Gojo 65 deg, Mahito 50 deg, Megumi 30 deg): reward spots sweeping max road inside cone angle!
+            local cosHalf = math.cos(math.rad((aoeSize or 45) * 0.5))
+            for i = 1, #inRange, 2 do
+                local d = inRange[i]
+                local hits = 0
+                for _, q in ipairs(inRange) do
+                    if (q.ux * d.ux + q.uz * d.uz) >= cosHalf then
+                        hits = hits + 1
+                    end
+                end
+                if hits > bestHits then bestHits = hits end
+            end
+            return bestHits * 11
+        end
+    end
+
+    -- Pre-cached valid curb-hugging Ground spot pool (built once per match -> <2ms placement lookups!)
+    -- Covers 4 bands across 84% of lane: 0=Spawn(0.02..0.24), 1=FrontMid(0.24..0.44), 2=MidChoke(0.44..0.64), 3=BackCorridor(0.64..0.84)
+    local spotCacheBuilt = false
+    local cachedGroundSpots = {} -- array of { pos = Vector3, band = 0|1|2|3, dist = number, baseScore = number }
+
+    local function buildSpotCache()
+        if spotCacheBuilt then return end
+        if not pathBuilt then buildPathSamples() end
+        if #sampledPath == 0 then return end
+        table.clear(cachedGroundSpots)
+        local rayParams = makePlacementRayParams("Ground")
+        local seen = {}
+        -- Hug the curb tightly (3..10.2 studs from lane centerline) so even Lv.0 short-range units (10-13 studs!) get HUGE path coverage!
+        local offsets = { 3.0, 4.5, 6.2, 8.2, 10.2 }
+        local angles = 12
+        for i = 1, #sampledPath, 2 do
+            local pt = sampledPath[i]
+            -- 4 Tier-Reserved Zones along Tokyo Colony:
+            --   Band 0 (0.07..0.25): Spawn speedrun zone (Itadori #1-2, front AoE Mythics)
+            --   Band 1 (0.25..0.40): Front-Mid zone (Itadori #3, S-Tier copy #2, Mythics)
+            --   Band 2 (0.40..0.64): PRIME S-CHICANE (53-61 studs max road coverage! 100% RESERVED for S-Tier & Top Mythics!)
+            --   Band 3 (0.64..0.88): Back Corridor (late Hybrid/S-Tier copies + Rare/Leg leak-catchers on outer row!)
+            if pt.t >= 0.07 and pt.t <= 0.88 then
+                local band = (pt.t <= 0.25) and 0 or ((pt.t <= 0.40) and 1 or ((pt.t <= 0.64) and 2 or 3))
+                for _, dist in ipairs(offsets) do
+                    for a = 0, angles - 1 do
+                        local ang = (a / angles) * math.pi * 2
+                        local cx = pt.pos.X + math.cos(ang) * dist
+                        local cz = pt.pos.Z + math.sin(ang) * dist
+                        local gKey = tostring(math.floor(cx / 2.2)) .. ":" .. tostring(math.floor(cz / 2.2))
+                        if not seen[gKey] then
+                            seen[gKey] = true
+                            local hit = workspace:Raycast(Vector3.new(cx, pt.pos.Y + 16, cz), Vector3.new(0, -180, 0), rayParams)
+                            if hit and hit.Instance and hit.Instance.Name == "PlacementArea" and hit.Instance.Parent == workspace:FindFirstChild("GroundPlacements") then
+                                local dPath = distToPathXZ(hit.Position.X, hit.Position.Z)
+                                -- Reject anything too far from the road to ever be useful for short-range units
+                                if dPath <= 12.5 then
+                                    table.insert(cachedGroundSpots, {
+                                        pos = hit.Position,
+                                        band = band,
+                                        dist = dPath,
+                                        baseScore = pathCoverageScore(hit.Position, 19.0) - dPath * 0.4,
+                                    })
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(cachedGroundSpots, function(a, b) return a.baseScore > b.baseScore end)
+        spotCacheBuilt = true
+        logLine(string.format("Spot cache ready: %d curb-hugging Ground spots (4 echelons)", #cachedGroundSpots))
+    end
+
+    local function findBestSpot(unitName, placedModels)
+        if not pathBuilt then buildPathSamples() end
+        if not spotCacheBuilt then buildSpotCache() end
+        local udata = UNIT_DATA[unitName]
+        local reg = (not udata) and getUnitReg(unitName) or nil
+        local cfg = reg and reg.configuration or {}
+        local isFarm = (unitName == "Speedwagon" or cfg.UnitType == "Farm")
+        local placementType = (udata and udata.placeType) or cfg.PlacementType or "Ground"
+        local radius = (udata and udata.radius) or (reg and type(reg.Radius) == "number" and (reg.Radius / 2)) or (PlacementCheck and PlacementCheck.DEFAULT_CIRCLE or 1.3164)
+        local height = (PlacementCheck and PlacementCheck.DEFAULT_HEIGHT) or 2.8112
+        local upgs = cfg.UpgradesInfo
+        local baseRangeStat = (udata and udata.baseRange) or tonumber(cfg.Range) or 18
+        local maxRangeStat = (udata and udata.maxRange) or (type(upgs) == "table" and #upgs > 0 and tonumber(upgs[#upgs].Range)) or baseRangeStat
+        -- REAL world range in studs = stat * 0.625!
+        local baseStuds = baseRangeStat * RANGE_TO_STUDS
+        local maxStuds = maxRangeStat * RANGE_TO_STUDS
+        local maxAllowedDistFromPath = math.max(5.5, baseStuds - 2.2) -- Guaranteed Lv.0 hits the lane!
+        local rayParams = makePlacementRayParams(placementType)
+
+        -- 1. Farm placement: prefer 2nd-row behind front carries (10.5..15.5 studs from lane, <=8.8 studs from 1st carry)
+        --    so Speedwagon's Philanthropist passive (9.375-stud radius at Lv.4+) gives -15% upgrade discount to 5 carries
+        --    WITHOUT taking prime curb-hugging (3..10 stud) combat spots! Fallback to far spot (22..95 studs) if blocked.
+        if isFarm then
+            local anchorPos = nil
+            for _, m in ipairs(placedModels) do
+                if m.Name ~= "Speedwagon" then
+                    anchorPos = m:GetPivot().Position
+                    break
+                end
+            end
+            if anchorPos and #sampledPath > 0 then
+                local bestPos, bestScore = nil, -1e9
+                for _, r in ipairs({ 6.0, 7.2, 8.4 }) do
+                    for a = 0, 15 do
+                        local ang = (a / 16) * math.pi * 2
+                        local cx = anchorPos.X + math.cos(ang) * r
+                        local cz = anchorPos.Z + math.sin(ang) * r
+                        local dPath = distToPathXZ(cx, cz)
+                        if dPath >= 10.5 and dPath <= 16.0 then
+                            local valid = validateSpotAt(cx, cz, anchorPos.Y, radius, height, "Ground", rayParams)
+                            if valid then
+                                local dRealPath = distToPathXZ(valid.X, valid.Z)
+                                local dAnchor = Vector2.new(valid.X - anchorPos.X, valid.Z - anchorPos.Z).Magnitude
+                                if dRealPath >= 10.2 and dAnchor <= 8.9 then
+                                    local sc = (10 - dAnchor) * 4 + (16 - math.abs(dRealPath - 12.2)) * 2
+                                    if sc > bestScore then
+                                        bestScore = sc
+                                        bestPos = valid
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                if bestPos then return bestPos end
+            end
+
+            local gFolder = workspace:FindFirstChild("GroundPlacements")
+            local bestPos, bestDist = nil, -1
+            if gFolder then
+                for _, part in ipairs(gFolder:GetChildren()) do
+                    if part:IsA("BasePart") and part.Name == "PlacementArea" then
+                        local p = part.Position
+                        local d = (#sampledPath > 0) and distToPathXZ(p.X, p.Z) or 50
+                        if d >= 22 and d <= 95 and d > bestDist then
+                            local valid = validateSpotAt(p.X, p.Z, p.Y, radius, height, "Ground", rayParams)
+                            if valid then
+                                bestDist = d
+                                bestPos = valid
+                                if d >= 45 then return bestPos end
+                            end
+                        end
+                    end
+                end
+            end
+            if bestPos then return bestPos end
+        end
+
+        -- 2. Tier-Reserved 4-Zone Placement (ZERO spot-stealing by Rares/Legendaries!):
+        --    * Rare/Leg helpers (Takuma, Maki, tier < 70) -> strictly Band 3 (Back Cleanup t=0.64..0.88), NEVER touching Spawn or S-Chicane!
+        --    * S-Tier carries (Gojo, Toji, Yuta, Geto, Sukuna, tier >= 92) -> Copy #1 gets PRIME S-Chicane (Band 2, 53-61 studs!),
+        --      Copy #2 gets Front-Mid (Band 1) or Back (Band 3 for Hybrids), Copy #3+ reinforces Back (Band 3) for W100 Flying Boss!
+        --    * Starter Itadori [Evo] -> #1 & #2 in Spawn (Band 0) for turbo W1-W99 clears, #3 in Front-Mid (Band 1)!
+        --    * Other Mythics -> Spawn/Front-Mid (Band 0/1) for AoE wave clear, or Band 2/3 for Hybrids (Todo/Nobara)!
+        local combatPlaced = {}
+        local sameNameCount = 0
+        for _, m in ipairs(placedModels) do
+            if m.Name ~= "Speedwagon" then
+                table.insert(combatPlaced, m)
+                if m.Name == unitName then
+                    sameNameCount = sameNameCount + 1
+                end
+            end
+        end
+
+        local uTier = getUnitTier(unitName)
+        local wantBand = 0
+        if uTier < 70 then
+            -- Rares & Legendaries (Takuma/Maki) go strictly to Back Cleanup (Band 3) so they NEVER steal prime S-Chicane or Spawn spots!
+            wantBand = 3
+        elseif uTier >= 92 then
+            -- S-Tier carries (Gojo / Toji / Yuta / Geto / Sukuna):
+            if sameNameCount == 0 then
+                wantBand = 2 -- #1 copy owns the PRIME S-Chicane (t=0.40..0.64, +23% road coverage!)
+            elseif sameNameCount == 1 then
+                wantBand = HYBRID_UNITS[unitName] and 3 or 1 -- 2nd Hybrid locks Back Corridor for W100 Flying; 2nd Ground locks Front-Mid!
+            else
+                wantBand = (sameNameCount % 2 == 0) and 1 or 3
+            end
+        elseif unitName == "Itadori [Evo]" then
+            -- Guaranteed 3x Itadori opener spread cleanly down the street:
+            -- #1 Spawn (Band 0) -> #2 Crosswalk bend (Band 1) -> #3 S-Chicane by burning car (Band 2, catches all W1-W35 leaks!)
+            wantBand = (sameNameCount == 0) and 0 or ((sameNameCount == 1) and 1 or 2)
+        elseif HYBRID_UNITS[unitName] then
+            -- Mythic Hybrids/Air (Todo, Nobara): cover Front-Mid (1) -> S-Chicane (2) -> Back (3)
+            local m = sameNameCount % 3
+            wantBand = (m == 0) and 1 or ((m == 1) and 2 or 3)
+        else
+            -- AoE Mythics (Mahito, Megumi, Jogo, Nanami): front-loaded wave clear (Band 0 / Band 1), overflow to Band 2
+            local rem = #combatPlaced % 3
+            wantBand = (rem == 0) and 0 or ((rem == 1) and 1 or 2)
+        end
+
+        -- Special Besto Frendo synergy: keep Todo & Itadori within range of each other
+        local bestoPartnerPos = nil
+        if hasAugment("BestoFrendo") and (unitName == "Todo [Evo]" or unitName == "Itadori [Evo]") then
+            local wantName = (unitName == "Todo [Evo]") and "Itadori [Evo]" or "Todo [Evo]"
+            for _, m in ipairs(combatPlaced) do
+                if m.Name == wantName then
+                    bestoPartnerPos = m:GetPivot().Position
+                    break
+                end
+            end
+        end
+
+        local aoeType = (udata and udata.aoeType) or "Circle"
+        local aoeSize = (udata and udata.aoeSize) or 10
+
+        local function scoreSpot(valid, inPreferredBand, dPath)
+            local baseCov = pathCoverageScore(valid, baseStuds)
+            local maxCov = pathCoverageScore(valid, maxStuds)
+            -- HARD REJECT any spot that cannot hit the path right at Lv.0!
+            if dPath > maxAllowedDistFromPath or baseCov < 2.0 then
+                return nil
+            end
+
+            -- Strongly favor real Lv.0 + Max stud coverage + AttackType geometry (Line down straightaways, Cone into bends!)
+            local curbBonus = (uTier < 70) and ((dPath >= 5.5) and 16 or -12) or (math.max(0, 10 - dPath) * 3.5)
+            local aoeBonus = aoeGeometryScore(valid, maxStuds, aoeType, aoeSize)
+            local score = (baseCov * 6 + maxCov * 10) + curbBonus + aoeBonus
+            if inPreferredBand then score = score + 55 end
+
+            -- Anti-Kurourushi Acid Barrage:
+            --   1) 2-stud splash stun per glob -> heavy penalty if closer than 3.6 studs to ANY existing unit!
+            --   2) 40-stud 3-target barrage -> penalize stacking >3 high-tier carries within 36 studs!
+            local nearbyHighTier = 0
+            local tooCloseSplash = false
+            for _, m in ipairs(combatPlaced) do
+                local mp = m:GetPivot().Position
+                local d2 = Vector2.new(mp.X - valid.X, mp.Z - valid.Z).Magnitude
+                if d2 < 3.6 then
+                    tooCloseSplash = true
+                end
+                if d2 < 36 and getUnitTier(m.Name) >= 80 then
+                    nearbyHighTier = nearbyHighTier + 1
+                end
+            end
+            if tooCloseSplash then
+                score = score - 45 -- Prevents 1 Acid Barrage glob from double-stunning adjacent carries!
+            end
+            if nearbyHighTier >= 3 then
+                score = score - (nearbyHighTier - 2) * 16
+            end
+
+            if hasRule("LoneWolf") then
+                local crowded = false
+                for _, m in ipairs(combatPlaced) do
+                    local mp = m:GetPivot().Position
+                    if Vector2.new(mp.X - valid.X, mp.Z - valid.Z).Magnitude <= maxStuds then
+                        crowded = true
+                        break
+                    end
+                end
+                if not crowded then score = score + 40 end
+            end
+
+            if bestoPartnerPos then
+                local dp = Vector2.new(bestoPartnerPos.X - valid.X, bestoPartnerPos.Z - valid.Z).Magnitude
+                if dp <= baseStuds * 1.1 then score = score + 55 end
+            end
+
+            return score
+        end
+
+        -- Fast path: evaluate pre-cached curb-hugging spots (< 4ms!), preferring spots in wantBand first!
+        local bestPos, bestScore = nil, -1e9
+        if placementType == "Ground" and #cachedGroundSpots > 0 then
+            local function scanBand(onlyPreferred)
+                local checkedValid = 0
+                for _, item in ipairs(cachedGroundSpots) do
+                    if (not onlyPreferred or item.band == wantBand) and item.dist <= maxAllowedDistFromPath then
+                        local p = item.pos
+                        if not isSpotBlacklisted(p.X, p.Z) then
+                            local okChk = true
+                            if PlacementCheck and type(PlacementCheck.check) == "function" then
+                                local ok, valid = pcall(PlacementCheck.check, p + Vector3.new(0, 1, 0), radius, height, placementType)
+                                okChk = (ok and valid == true)
+                            end
+                            if okChk then
+                                local sc = scoreSpot(p, item.band == wantBand, item.dist)
+                                if sc then
+                                    checkedValid = checkedValid + 1
+                                    if sc > bestScore then
+                                        bestScore = sc
+                                        bestPos = p
+                                    end
+                                    if checkedValid >= 35 then break end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            scanBand(true)
+            if not bestPos then
+                scanBand(false)
+            end
+            if bestPos then return bestPos end
+        end
+
+        -- Fallback scan along full path curb (if front/mid is completely packed, or Air rooftops for Nobara!)
+        if #sampledPath > 0 then
+            local scanDists = (placementType == "Air") and { 5.0, 7.5, 9.5, 11.0 } or { 3.5, 5.5, 7.5 }
+            for i = 1, #sampledPath, 2 do
+                local pt = sampledPath[i]
+                for _, dist in ipairs(scanDists) do
+                    for a = 0, 7 do
+                        local ang = (a / 8) * math.pi * 2
+                        local cx = pt.pos.X + math.cos(ang) * dist
+                        local cz = pt.pos.Z + math.sin(ang) * dist
+                        local valid = validateSpotAt(cx, cz, pt.pos.Y, radius, height, placementType, rayParams)
+                        if valid then
+                            local dPath = distToPathXZ(valid.X, valid.Z)
+                            local sc = scoreSpot(valid, false, dPath)
+                            if sc and sc > bestScore then
+                                bestScore = sc
+                                bestPos = valid
+                            end
+                        end
+                    end
+                end
+                if bestPos and bestScore > 60 then return bestPos end
+            end
+        end
+
+        -- Final fallback: GroundPlacements or AirPlacements parts that STILL strictly reach the path at maxStuds!
+        if not bestPos then
+            local folderName = (placementType == "Air") and "AirPlacements" or "GroundPlacements"
+            local pFolder = workspace:FindFirstChild(folderName)
+            if pFolder then
+                for _, part in ipairs(pFolder:GetChildren()) do
+                    if part:IsA("BasePart") and part.Name == "PlacementArea" then
+                        local dPath = (#sampledPath > 0) and distToPathXZ(part.Position.X, part.Position.Z) or 0
+                        if dPath <= maxStuds - 2.0 then
+                            local valid = validateSpotAt(part.Position.X, part.Position.Z, part.Position.Y, radius, height, placementType, rayParams)
+                            if valid then
+                                local sc = pathCoverageScore(valid, maxStuds) - dPath
+                                if sc > bestScore then
+                                    bestScore = sc
+                                    bestPos = valid
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        return bestPos
+    end
+
+    local function placeUnitFromSlot(slotKey, unitName, uuid, pos)
+        if not (unitEvent and pos) then return false end
+        local before = 0
+        for _, m in ipairs(getOwnedPlacedModels()) do
+            if m:GetAttribute("UUID") == uuid or m.Name == unitName then
+                before = before + 1
+            end
+        end
+
+        local payload = {
+            slot = slotKey,
+            position = CFrame.new(pos + Vector3.new(0, 1, 0)),
+            rot = 0,
+        }
+        pcall(function() unitEvent:FireServer("Place", payload) end)
+
+        local t0 = os.clock()
+        while os.clock() - t0 < 1.5 do
+            local after = 0
+            for _, m in ipairs(getOwnedPlacedModels()) do
+                if m:GetAttribute("UUID") == uuid or m.Name == unitName then
+                    after = after + 1
+                end
+            end
+            if after > before then
+                logLine(string.format("Placed %s (%s) at (%.0f, %.0f)", unitName, slotKey, pos.X, pos.Z))
+                return true
+            end
+            task.wait(0.05)
+        end
+
+        blacklistSpot(pos)
+        return false
+    end
+
+    -- ============================================================================
+    -- 8. CURSED TABLET & ROGUELIKE BRAIN (SP + FREE ORBS + SOULS + RULES + AUGS)
+    -- ============================================================================
+    local function processFreeCullingActions(placedModels)
+        if not (cgState and cgState.active) then return false end
+        local syncPlaced = getSyncPlacedMap()
+
+        -- 1. Prep Ready Vote (instant start between waves)
+        if cgState.phase == "Prep" and not cgState.voted and canAct("prepVote", 0.4) then
+            local res = cgInvoke({ action = "Vote" })
+            if res.ok then logLine("Voted READY (skipped prep)") end
+            return true
+        end
+
+        -- 2. Full AutoRemove for Rare / Epic / Legendary from Wave 1:
+        --    With Zero-RNG 3x Itadori [Evo] (Band 0->1->2 by W13), Takuma (36.7 DPS), Inumaki (31.2 DPS) & Maki (78.9 DPS)
+        --    are never needed -> saves 87,000 Yen, saves 6-9 Trait Orbs & keeps 100% of map spots Mythic/Secret/Exclusive/Reborn!
+        local autoRem = type(cgState.autoRemove) == "table" and cgState.autoRemove or {}
+        local function syncAutoRemove(rarity, wantOn)
+            local isOn = table.find(autoRem, rarity) ~= nil
+            if isOn ~= wantOn and canAct("autoRem_" .. rarity, 2.5) then
+                local res = cgInvoke({ action = "AutoRemove", rarity = rarity })
+                if res.ok then
+                    logLine((wantOn and "Enabled" or "Disabled") .. " AutoRemove: " .. rarity)
+                    return true
+                end
+            end
+            return false
+        end
+        if syncAutoRemove("Rare", true) then return true end
+        if syncAutoRemove("Epic", true) then return true end
+        if syncAutoRemove("Legendary", true) then return true end
+
+        -- 3. Cursed Inheritance pending prompt (free!)
+        if type(cgState.inheritPending) == "table" and type(cgState.inheritPending.targets) == "table" and #cgState.inheritPending.targets > 0 then
+            if canAct("inherit", 1.2) then
+                local bestTarget, bestTier = cgState.inheritPending.targets[1], -1
+                for _, iuuid in ipairs(cgState.inheritPending.targets) do
+                    local info = syncPlaced[iuuid]
+                    local tier = info and getUnitTier(info.unit) or 0
+                    if tier > bestTier then
+                        bestTier = tier
+                        bestTarget = iuuid
+                    end
+                end
+                local res = cgInvoke({ action = "Inherit", target = bestTarget })
+                if res.ok then logLine("Applied Cursed Inheritance to top carry") end
+                return true
+            end
+        end
+
+        -- 4. Soul Collector pending enhancement (free! Every 100 kills)
+        if (tonumber(cgState.soulPending) or 0) > 0 and type(cgState.soulTargets) == "table" and #cgState.soulTargets > 0 then
+            if canAct("soul", 1.0) then
+                local bestTarget, bestScore = cgState.soulTargets[1], -1
+                for _, iuuid in ipairs(cgState.soulTargets) do
+                    local info = syncPlaced[iuuid]
+                    if info and not info.economy then
+                        local sc = getUnitTier(info.unit) * 10 + getTraitScore(info.trait, info.unit)
+                        if sc > bestScore then
+                            bestScore = sc
+                            bestTarget = iuuid
+                        end
+                    end
+                end
+                -- Prioritize Speed (-10% SPA) for faster wave clears, Precision with BlackFlashFever, Strength for raw boss burst
+                local enh = hasAugment("BlackFlashFever") and "Precision" or "Speed"
+                if (math.floor(os.clock()) % 3 == 0) then enh = "Strength" end
+                local res = cgInvoke({ action = "Soul", target = bestTarget, enhancement = enh })
+                if res.ok then
+                    local info = syncPlaced[bestTarget]
+                    logLine("Soul Enhanced " .. (info and info.unit or "unit") .. " (" .. enh .. ")")
+                end
+                return true
+            end
+        end
+
+        -- 5. FREE Stored Trait Orbs from TraitHunter (cgState.orbs > 0)!
+        --    ZERO-RACE-CONDITION SAFE LADDER (fixes 0.5s REFRESH_SECONDS overwrite bug that wiped Paladin/Miracle!):
+        --      * Waits for fresh cgSync (>0.5s) AND tracks localTraitLock[iuuid] so a freshly rolled Secret can NEVER be overwritten!
+        --      * Guards W95-W99 (<5 orbs) against breaking Demon/Slayer right before W100 Kurourushi.
+        local orbsAvail = tonumber(cgState.orbs) or 0
+        local function effectiveTraitOf(p)
+            local lock = p and p.iuuid and localTraitLock[p.iuuid]
+            if lock and (os.clock() - lock.setAt) < 3.0 then
+                return lock.trait
+            end
+            return p and p.trait or ""
+        end
+        if orbsAvail > 0 and syncVersion ~= lastOrbSyncVersion and type(cgState.placed) == "table" and #cgState.placed > 0 then
+            if canAct("useOrb", 0.65) then
+                local wave = getWave()
+                local target = nil
+                local lateGuard = (wave >= 95 and orbsAvail < 5)
+
+                -- Stage 0: burn first 6 low-cap orbs onto lowest-tier combat unit (prefer Takuma/Maki if placed so Itadori keeps clean rolls!)
+                if totalOrbsSpent < 6 then
+                    local bestDumpScore = 1e9
+                    for _, p in ipairs(cgState.placed) do
+                        if not p.economy then
+                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                            if tScore < 62 then
+                                local pri = tScore * 100 + getUnitTier(p.unit)
+                                if pri < bestDumpScore then
+                                    bestDumpScore = pri
+                                    target = p
+                                end
+                            end
+                        end
+                    end
+                end
+
+                -- Stage 1a: every Mythic+ combat unit (>=70) gets strong Mythical+ baseline (Slayer 75 / Demon 78 / Paladin 84 / Miracle* 90+)
+                if not target then
+                    local bestPri = -1
+                    for _, p in ipairs(cgState.placed) do
+                        if not p.economy and getUnitTier(p.unit) >= 70 then
+                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                            if tScore < 75 then
+                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                if pri > bestPri then
+                                    bestPri = pri
+                                    target = p
+                                end
+                            end
+                        end
+                    end
+                end
+
+                -- Stage 2: Secret (Paladin 84 / Miracle* 90+) FIRST on S-Tier carries (Gojo / Toji / Yuta / Geto / Sukuna)!
+                if not target and not lateGuard then
+                    local bestPri = -1
+                    for _, p in ipairs(cgState.placed) do
+                        if not p.economy and getUnitTier(p.unit) >= 92 then
+                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                            if tScore < 84 then
+                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                if pri > bestPri then
+                                    bestPri = pri
+                                    target = p
+                                end
+                            end
+                        end
+                    end
+                end
+
+                -- Stage 3: Secret (>=84) on strong Mythics (Itadori 824 / Todo 786 / Nobara 616 / Mahito 444)!
+                -- Immediate up to W42 so W20 & W40 are guaranteed wins; from W43+ keeps 6 banked orbs for incoming S-Tiers!
+                if not target and not lateGuard and (wave <= 42 or orbsAvail > 6) then
+                    local bestPri = -1
+                    for _, p in ipairs(cgState.placed) do
+                        if not p.economy and getUnitTier(p.unit) >= 80 then
+                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                            if tScore < 84 then
+                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                if pri > bestPri then
+                                    bestPri = pri
+                                    target = p
+                                end
+                            end
+                        end
+                    end
+                end
+
+                -- Stage 4: upgrade Paladin (84) -> Miracle* (90+) STRICTLY on S-Tier when safe (Wave <= 90 & >= 12 reserve orbs!)
+                if not target and wave <= 90 and orbsAvail >= 12 then
+                    local bestPri = -1
+                    for _, p in ipairs(cgState.placed) do
+                        if not p.economy and getUnitTier(p.unit) >= 92 then
+                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                            if tScore < 90 then
+                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                if pri > bestPri then
+                                    bestPri = pri
+                                    target = p
+                                end
+                            end
+                        end
+                    end
+                end
+
+                -- Stage 5: Overflow spend (orbs > 14 OR Wave >= 78) -> Secret (>=84) on secondary Mythics (Megumi/Jogo/Nanami)
+                if not target and not lateGuard and (orbsAvail > 14 or wave >= 78) then
+                    local bestPri = -1
+                    for _, p in ipairs(cgState.placed) do
+                        if not p.economy and getUnitTier(p.unit) >= 70 then
+                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                            if tScore < 84 then
+                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                if pri > bestPri then
+                                    bestPri = pri
+                                    target = p
+                                end
+                            end
+                        end
+                    end
+                end
+
+                if target and target.iuuid then
+                    lastOrbSyncVersion = syncVersion
+                    local res = cgInvoke({ action = "UseOrb", target = target.iuuid })
+                    if res.ok then
+                        totalOrbsSpent = totalOrbsSpent + 1
+                        local newTrait = (type(res.data) == "table" and (res.data.trait or res.data.name)) or ""
+                        if newTrait ~= "" then
+                            target.trait = newTrait
+                            localTraitLock[target.iuuid] = { trait = newTrait, setAt = os.clock() }
+                        end
+                        cgState.orbs = math.max(0, orbsAvail - 1)
+                        local rolled = (type(res.data) == "table" and (res.data.name or res.data.trait)) or "?"
+                        logLine(string.format("UseOrb #%d on %s -> %s", totalOrbsSpent, tostring(target.unit), tostring(rolled)))
+                    end
+                    return true
+                end
+            end
+        end
+
+        -- 6. Forfeit clogged / capped / trash HUD units when HUD is nearly full (>= 5/6)
+        local hudCount = tonumber(cgState.hudCount) or 0
+        local hudCap = tonumber(cgState.hudCap) or 6
+        if hudCount >= hudCap - 1 and type(cgState.hud) == "table" and canAct("forfeit", 1.5) then
+            local worstSlot, worstScore = nil, 1e9
+            for _, h in ipairs(cgState.hud) do
+                if not h.economy and not h.offer and type(h.slot) == "number" then
+                    local capped = countPlacedByName(placedModels, h.unit) >= getUnitMaxCap(h.unit)
+                    local isTrash = getUnitTier(h.unit) <= 30
+                    if isTrash or capped then
+                        -- Never forfeit an S-tier unit unless HUD is completely 6/6 full and it's capped
+                        local tier = getUnitTier(h.unit)
+                        if (isTrash or tier < 85 or hudCount >= hudCap) and tier < worstScore then
+                            worstScore = tier
+                            worstSlot = h.slot
+                        end
+                    end
+                end
+            end
+            if worstSlot then
+                local res = cgInvoke({ action = "Forfeit", slot = worstSlot })
+                if res.ok then
+                    logLine("Forfeited clogged HUD slot " .. tostring(worstSlot))
+                    return true
+                end
+            end
+        end
+
+        return false
+    end
+
+    local function processCursedTabletShop(placedModels)
+        if not (cgState and cgState.active and type(cgState.shop) == "table") then return false end
+        local shop = cgState.shop
+        local cp = tonumber(cgState.cp) or 0
+        local wave = getWave()
+        -- Count ONLY real Mythic+ units (>=70) for roster milestones so Takuma/Maki never stop recruiting early!
+        local combatCount = 0
+        for _, m in ipairs(placedModels) do
+            if m.Name ~= "Speedwagon" and getUnitTier(m.Name) >= 70 then
+                combatCount = combatCount + 1
+            end
+        end
+
+        local rulesOwned = type(cgState.rules) == "table" and #cgState.rules or 0
+        local augsOwned = type(cgState.augments) == "table" and #cgState.augments or 0
+
+        -- Helper to pick best eligible Rule
+        local function buyBestRule()
+            local item = shop.Rule
+            if not (item and item.enabled) then return false end
+            if type(cgState.eligibleRules) ~= "table" or #cgState.eligibleRules == 0 then return false end
+            local pick = nil
+            for _, want in ipairs(RULE_PRIORITY) do
+                if table.find(cgState.eligibleRules, want) then
+                    pick = want
+                    break
+                end
+            end
+            pick = pick or cgState.eligibleRules[1]
+            if pick and canAct("buyRule", 1.5) then
+                local res = cgInvoke({ action = "Rule", pick = pick })
+                if res.ok then
+                    logLine("BOUGHT RULE: " .. pick .. " (SP left ~" .. tostring(cp - (item.price or 0)) .. ")")
+                    return true
+                end
+            end
+            return false
+        end
+
+        -- Helper to pick best offered Augment (2-step: AugmentOffer -> Augment)
+        local function buyBestAugment()
+            local item = shop.Augment
+            if not (item and item.enabled) then return false end
+            if not canAct("buyAug", 2.0) then return false end
+            local offerRes = cgInvoke({ action = "AugmentOffer" })
+            local offer = offerRes.ok and type(offerRes.data) == "table" and offerRes.data.offer
+            if type(offer) ~= "table" or #offer == 0 then return false end
+
+            local bestId, bestSc = offer[1], -1
+            for _, id in ipairs(offer) do
+                local sc = AUGMENT_SCORES[id] or 40
+                if sc > bestSc then
+                    bestSc = sc
+                    bestId = id
+                end
+            end
+            local res = cgInvoke({ action = "Augment", pick = bestId })
+            if res.ok then
+                logLine("BOUGHT AUGMENT: " .. bestId .. " (from " .. table.concat(offer, "/") .. ")")
+                return true
+            end
+            return false
+        end
+
+        -- Helper to buy Duplicator on best S/A-tier unit
+        local function buyBestDuplicator(minPriority)
+            local item = shop.Duplicator
+            if not (item and item.enabled) then return false end
+            local sources = type(cgState.duplicatorSources) == "table" and cgState.duplicatorSources or {}
+            local bestUuid, bestUnit, bestPri = nil, nil, (minPriority or 75) - 1
+
+            for _, p in ipairs(cgState.placed or {}) do
+                if p.copy and not p.economy and sources[p.copy] == true then
+                    local pri = DUPLICATOR_PRIORITY[p.unit] or 0
+                    if pri > bestPri then
+                        bestPri = pri
+                        bestUuid = p.copy
+                        bestUnit = p.unit
+                    end
+                end
+            end
+            for _, h in ipairs(cgState.hud or {}) do
+                if h.id and not h.economy and not h.offer and sources[h.id] == true then
+                    local pri = DUPLICATOR_PRIORITY[h.unit] or 0
+                    if pri > bestPri then
+                        bestPri = pri
+                        bestUuid = h.id
+                        bestUnit = h.unit
+                    end
+                end
+            end
+
+            if bestUuid and canAct("buyDup", 1.8) then
+                local res = cgInvoke({ action = "Duplicator", source = bestUuid })
+                if res.ok then
+                    logLine("BOUGHT DUPLICATOR on " .. tostring(bestUnit))
+                    return true
+                end
+            end
+            return false
+        end
+
+        -- Helper to buy Recruit
+        local function buyRecruit()
+            local item = shop.Recruit
+            if not (item and item.enabled) then return false end
+            if (tonumber(cgState.hudCount) or 0) >= (tonumber(cgState.hudCap) or 6) then return false end
+            if canAct("buyRecruit", 0.40) then
+                local res = cgInvoke({ action = "Recruit" })
+                if res.ok then
+                    local u = (res.data and (res.data.unit or res.data.name)) or "JJK unit"
+                    logLine("RECRUITED: " .. tostring(u) .. " (price " .. tostring(item.price or 0) .. " SP)")
+                    return true
+                end
+            end
+            return false
+        end
+
+        -- 0. Take any FREE shop item immediately (from DoYouFeelLucky)
+        if shop.Rule and shop.Rule.free and shop.Rule.enabled then return buyBestRule() end
+        if shop.Augment and shop.Augment.free and shop.Augment.enabled then return buyBestAugment() end
+        if shop.Duplicator and shop.Duplicator.free and shop.Duplicator.enabled then
+            if buyBestDuplicator(60) then return true end
+        end
+        if shop.Recruit and shop.Recruit.free and shop.Recruit.enabled then return buyRecruit() end
+
+        -- 1. PRIORITY #1: Rule #1 (TraitHunter, 110 SP -> W4!)
+        if rulesOwned < 1 and shop.Rule and (shop.Rule.remaining == nil or shop.Rule.remaining > 0) then
+            if shop.Rule.enabled then
+                return buyBestRule()
+            end
+            return false
+        end
+
+        -- 2a. PRIORITY #2a: Duplicator #1 (130 SP -> W8!) on starter Itadori [Evo] -> 2x Itadori BEFORE W10!
+        local itadoriOwned = countPlacedByName(placedModels, "Itadori [Evo]")
+        for _, h in ipairs(cgState.hud or {}) do
+            if h.unit == "Itadori [Evo]" and not h.offer then
+                itadoriOwned = itadoriOwned + 1
+            end
+        end
+        local dupPrice = (shop.Duplicator and tonumber(shop.Duplicator.price)) or 9999
+        if itadoriOwned < 2 and wave <= 18 and shop.Duplicator and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 3) and dupPrice <= 140 then
+            if shop.Duplicator.enabled and buyBestDuplicator(86) then
+                return true
+            end
+            return false
+        end
+
+        -- 2b. PRIORITY #2b: Rule #2 (CursedWealth, 145 SP -> W11!)
+        if rulesOwned < 2 and shop.Rule and (shop.Rule.remaining == nil or shop.Rule.remaining > 0) then
+            if shop.Rule.enabled then
+                return buyBestRule()
+            end
+            return false
+        end
+
+        -- 2c. PRIORITY #2c: Duplicator #2 (170 SP -> W13-14!) on Itadori [Evo] -> 3x Itadori (Band 0->1->2) BEFORE W15-16 Speedsters!
+        if itadoriOwned < 3 and wave <= 22 and shop.Duplicator and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 2) and dupPrice <= 180 then
+            if shop.Duplicator.enabled and buyBestDuplicator(86) then
+                return true
+            end
+            return false
+        end
+
+        -- 3. PRIORITY #3: Rule #3 (BossSlayer, 180 SP -> +25% dmg to W20 TAJA & all 11 bosses, done by ~W16-17!)
+        if rulesOwned < 3 and shop.Rule and (shop.Rule.remaining == nil or shop.Rule.remaining > 0) then
+            if shop.Rule.enabled then
+                return buyBestRule()
+            end
+            return false
+        end
+
+        -- 4. PRIORITY #4: Augment #1 (255 SP -> done by ~W19-20 RIGHT BEFORE W20 TAJA, supercharging all 3x Itadori [Evo]!)
+        if augsOwned < 1 and shop.Augment and (shop.Augment.remaining == nil or shop.Augment.remaining > 0) then
+            if shop.Augment.enabled then
+                return buyBestAugment()
+            end
+            return false
+        end
+
+        -- 5. PRIORITY #5: Grab remaining 2 Duplicators STRICTLY for S-Tier carries (Toji / Yuta / Geto / Sukuna)!
+        if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
+            if buyBestDuplicator(92) then
+                return true
+            end
+        end
+
+        -- 6. PRIORITY #6: Early/mid recruits (W20-W33) to pull Mythics/S-Tiers (capped so Augment #2 is ALWAYS ready by W34!)
+        local totalRoster = combatCount + (tonumber(cgState.hudCount) or 0)
+        local recruitPrice = (shop.Recruit and tonumber(shop.Recruit.price)) or 9999
+        if totalRoster < 7 and wave < 34 and recruitPrice <= 210 then
+            if shop.Recruit and shop.Recruit.enabled then
+                return buyRecruit()
+            end
+            return false
+        end
+
+        -- 7. PRIORITY #7: Augment #2 (330 SP) -> guaranteed BEFORE W40 Geto + Semi Grade!
+        if augsOwned < 2 and shop.Augment and (shop.Augment.remaining == nil or shop.Augment.remaining > 0) then
+            if shop.Augment.enabled then
+                return buyBestAugment()
+            end
+            return false
+        end
+
+        -- 8. PRIORITY #8: Remaining Duplicators on Toji / Yuta / Geto / Sukuna; if 0 S-Tier by W55, spend 1 on Todo/Nobara (keeps 1 reserved for S-Tier until W72!)
+        if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
+            local remDup = tonumber(shop.Duplicator.remaining) or 1
+            local minDupPri = 92
+            if wave >= 72 then
+                minDupPri = 82
+            elseif wave >= 55 and remDup > 1 then
+                minDupPri = 84 -- Allow 1 Todo [Evo] (786 Hybrid) or Nobara [Evo] (616 Air) duplicate if S-Tier hasn't dropped yet!
+            end
+            if buyBestDuplicator(minDupPri) then
+                return true
+            end
+        end
+
+        -- 9. PRIORITY #9: Spam Recruits to drain all 20 Rare/Epic/Leg caps -> 100% Mythic/Secret/Exclusive/Reborn pulls!
+        if shop.Recruit and shop.Recruit.enabled and (wave < 78 or recruitPrice <= 480) then
+            if buyRecruit() then return true end
+        end
+
+        -- 10. PRIORITY #10: Late-game SP sink -> buy TraitOrb (65 SP) STRICTLY for non-Secret S-Tier carries (Gojo/Toji/Yuta/Geto/Sukuna)!
+        if wave >= 68 and wave < 96 and syncVersion ~= lastOrbSyncVersion and (tonumber(cgState.orbs) or 0) == 0 and shop.TraitOrb and shop.TraitOrb.enabled then
+            local bestTarget, bestPri = nil, -1
+            for _, p in ipairs(cgState.placed or {}) do
+                if not p.economy and getUnitTier(p.unit) >= 92 then
+                    local lock = p.iuuid and localTraitLock[p.iuuid]
+                    local curT = (lock and (os.clock() - lock.setAt) < 3.0) and lock.trait or p.trait
+                    local tScore = getTraitScore(curT, p.unit)
+                    if tScore < 84 then
+                        local pri = getUnitTier(p.unit) * 100 - tScore
+                        if pri > bestPri then
+                            bestPri = pri
+                            bestTarget = p
+                        end
+                    end
+                end
+            end
+            if bestTarget and canAct("buyOrb", 0.9) then
+                lastOrbSyncVersion = syncVersion
+                local res = cgInvoke({ action = "TraitOrb", target = bestTarget.iuuid })
+                if res.ok then
+                    totalOrbsSpent = totalOrbsSpent + 1
+                    local newTrait = (type(res.data) == "table" and (res.data.trait or res.data.name)) or ""
+                    if newTrait ~= "" then
+                        bestTarget.trait = newTrait
+                        localTraitLock[bestTarget.iuuid] = { trait = newTrait, setAt = os.clock() }
+                    end
+                    local rolled = (type(res.data) == "table" and (res.data.name or res.data.trait)) or "?"
+                    logLine("Bought TraitOrb on " .. tostring(bestTarget.unit) .. " -> " .. tostring(rolled))
+                    return true
+                end
+            end
+        end
+
+        -- Fallback: recruit if affordable
+        if shop.Recruit and shop.Recruit.enabled then
+            return buyRecruit()
+        end
+
+        return false
+    end
+
+    -- ============================================================================
+    -- 9. UNIT PLACEMENT, ECO, UPGRADE, ABILITY & TARGETING ENGINE
+    -- ============================================================================
+    -- Live Boss detector via PlayerGui.Main.BossesHPBars & BossesMini (handles Chaos Mode skipping W40->W46 while Boss still walks!)
+    local function isBossAlive(wave)
+        if BOSS_WAVES[wave] == true then return true end
+        local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        local main = pg and pg:FindFirstChild("Main")
+        if not main then return false end
+        local bars = main:FindFirstChild("BossesHPBars")
+        if bars then
+            for _, ch in ipairs(bars:GetChildren()) do
+                if ch:IsA("GuiObject") and ch.Name ~= "BossesMini" and ch:FindFirstChild("Holder") then
+                    return true
+                end
+            end
+            local subMini = bars:FindFirstChild("BossesMini")
+            if subMini then
+                for _, ch in ipairs(subMini:GetChildren()) do
+                    if ch:IsA("GuiObject") and ch:FindFirstChild("Holder") then
+                        return true
+                    end
+                end
+            end
+        end
+        local topMini = main:FindFirstChild("BossesMini")
+        if topMini then
+            for _, ch in ipairs(topMini:GetChildren()) do
+                if ch:IsA("GuiObject") and ch:FindFirstChild("Holder") then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function manageAbilitiesAndTargeting(placedModels, wave)
+        if not unitEvent then return end
+        local bossActive = isBossAlive(wave)
+        local realMythicCount = 0
+        for _, m in ipairs(placedModels) do
+            if m.Name ~= "Speedwagon" and getUnitTier(m.Name) >= 70 then
+                realMythicCount = realMythicCount + 1
+            end
+        end
+
+        local itadoriBossLocked = 0
+        for _, m in ipairs(placedModels) do
+            if m.Name ~= "Speedwagon" then
+                local cfg = m:FindFirstChild("configuration")
+                local spec = cfg and cfg:FindFirstChild("SpecialAbility")
+                -- Auto-enable RegisterAutoUse on units with usable active abilities (Gojo, Sukuna, Toji, Geto, Jogo, Megumi)
+                if spec and type(spec.Value) == "string" and spec.Value ~= "" and not MANUAL_SPECIAL_UNITS[m.Name] then
+                    local okTag, hasAuto = pcall(CollectionService.HasTag, CollectionService, m, "AutoUse")
+                    if not (okTag and hasAuto) and canAct("autouse_" .. tostring(m:GetAttribute("IUUID") or m.Name), 2.5) then
+                        pcall(function() unitEvent:FireServer("RegisterAutoUse", { unit = m }) end)
+                    end
+                end
+
+                -- Smart Live-Boss Split Targeting (uses live BossesHPBars so Chaos Wave Skip NEVER drops boss lock!):
+                --   * Rare/Leg helpers (Takuma/Maki) ALWAYS stay "First" to break Shielders & catch leaks!
+                --   * Toji [Evo] from W18+: ALWAYS "Boss" (+250% Boss sword, auto falls back to First!)
+                --   * W100 (Kurourushi): ALL carries >= 75 + all Hybrids/Air lock "Boss"!
+                --   * W20-W30 (early TAJA): ALL Itadori [Evo] lock "Boss" -> 2-second kill!
+                --   * W40-W99 Bosses: Toji + Yuta + Geto + first 2 Itadori lock "Boss", while AoE wave-clearers
+                --     (Gojo, Sukuna, Todo, Nobara, Mahito, Jogo, Megumi, Itadori #3) STAY "First" so W60/W70 packs NEVER leak!
+                local wantPrio = "First"
+                if getUnitTier(m.Name) < 70 then
+                    wantPrio = "First"
+                elseif m.Name == "Toji [Evo]" and wave >= 18 then
+                    wantPrio = "Boss"
+                elseif wave >= 100 and (getUnitTier(m.Name) >= 75 or HYBRID_UNITS[m.Name]) then
+                    wantPrio = "Boss"
+                elseif bossActive then
+                    if m.Name == "Itadori [Evo]" then
+                        if wave <= 30 or itadoriBossLocked < 2 then
+                            wantPrio = "Boss"
+                            itadoriBossLocked = itadoriBossLocked + 1
+                        end
+                    elseif BOSS_FOCUS_UNITS[m.Name] or (realMythicCount <= 3 and getUnitTier(m.Name) >= 70) then
+                        wantPrio = "Boss"
+                    end
+                end
+                local curPrio = cfg and cfg:FindFirstChild("priority")
+                if curPrio and curPrio.Value ~= wantPrio and canAct("prio_" .. tostring(m:GetAttribute("IUUID") or m.Name), 1.5) then
+                    pcall(function() unitEvent:FireServer("Priority", { unit = m, priority = wantPrio }) end)
+                end
+            end
+        end
+    end
+
+    local function processYenActions(placedModels)
+        local yen = getYen()
+        local wave = getWave()
+        local slotbar = getSlotbar()
+        local syncPlaced = getSyncPlacedMap()
+
+        -- Find placed Speedwagon & combat count
+        local farmModel = nil
+        local combatModels = {}
+        for _, m in ipairs(placedModels) do
+            if m.Name == "Speedwagon" then
+                farmModel = m
+            else
+                table.insert(combatModels, m)
+            end
+        end
+
+        -- End-of-run farm sell (W99-100): liquidate Speedwagon to finish final Gojo/Toji/Yuta upgrades
+        if farmModel and wave >= CONFIG.AutoSellFarmWave and not farmSoldThisRun and not hasAugment("CursedInheritance") then
+            local anyUnmaxedCarry = false
+            for _, m in ipairs(combatModels) do
+                local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
+                if lvl < maxLvl and getUnitTier(m.Name) >= 80 then
+                    anyUnmaxedCarry = true
+                    break
+                end
+            end
+            if anyUnmaxedCarry and canAct("sellFarm", 3.0) then
+                farmSoldThisRun = true
+                logLine("Wave " .. wave .. ": selling Speedwagon for final boss upgrades")
+                pcall(function() unitEvent:FireServer("Sell", { unit = farmModel }) end)
+                return true
+            end
+        end
+
+        -- Collect all placeable slots from Slotbar (Slot1..Slot9)
+        local farmSlot = nil
+        local combatSlots = {}
+        for i = 1, 9 do
+            local key = "Slot" .. i
+            local entry = slotbar[key]
+            if type(entry) == "table" and type(entry.UnitName) == "string" and entry.UnitName ~= "" then
+                local uName = entry.UnitName
+                if uName == "Speedwagon" then
+                    if not farmModel then
+                        farmSlot = {
+                            slot = key,
+                            unit = uName,
+                            uuid = entry.UUID,
+                            price = getPlacementPrice(key, uName),
+                        }
+                    end
+                else
+                    local placedN = countPlacedByName(placedModels, uName)
+                    local maxCap = getUnitMaxCap(uName)
+                    if placedN < maxCap and getUnitTier(uName) >= 40 then
+                        table.insert(combatSlots, {
+                            slot = key,
+                            unit = uName,
+                            uuid = entry.UUID,
+                            tier = getUnitTier(uName),
+                            price = getPlacementPrice(key, uName),
+                        })
+                    end
+                end
+            end
+        end
+        table.sort(combatSlots, function(a, b) return a.tier > b.tier end)
+
+        -- PHASE A: Wave 1 opening — place 1st combat unit FIRST (prevents AutoChaos leak), THEN Speedwagon immediately!
+        if #combatModels == 0 and #combatSlots > 0 then
+            local s = combatSlots[1]
+            if yen >= s.price and canAct("place_first", 0.9) then
+                local spot = findBestSpot(s.unit, placedModels)
+                if spot then return placeUnitFromSlot(s.slot, s.unit, s.uuid, spot) end
+            end
+            return false -- Save for 1st defender!
+        end
+
+        if not farmModel and farmSlot and wave < CONFIG.AutoSellFarmWave then
+            if yen >= farmSlot.price and canAct("place_farm", 0.9) then
+                local spot = findBestSpot("Speedwagon", placedModels)
+                if spot then return placeUnitFromSlot(farmSlot.slot, "Speedwagon", farmSlot.uuid, spot) end
+            end
+            return false -- Save 750 Yen for Speedwagon on Wave 1!
+        end
+
+        -- PHASE B: Place high-priority S/A combat units sitting in HUD (save Yen if an S-tier carry like Gojo/Geto is waiting!)
+        local baseHp = getBaseHP()
+        local greedyEcoSafe = (baseHp >= CONFIG.GreedyHpThreshold)
+        if #combatSlots > 0 then
+            local topSlot = combatSlots[1]
+            local farmLvl, farmMax = 7, 7
+            if farmModel then farmLvl, farmMax = getCurrentAndMaxUpgrade(farmModel) end
+
+            -- When BaseHP >= 55 (greedy eco mode), rush Speedwagon to Lv.5 before spending on non-S-tier extras!
+            local urgentFarmEco = (farmModel ~= nil and farmLvl < 5 and wave <= 16 and greedyEcoSafe and #combatModels >= 1 and topSlot.tier < 88)
+            if not urgentFarmEco then
+                if yen >= topSlot.price and canAct("place_" .. topSlot.slot, 0.35) then
+                    local spot = findBestSpot(topSlot.unit, placedModels)
+                    if spot then return placeUnitFromSlot(topSlot.slot, topSlot.unit, topSlot.uuid, spot) end
+                elseif topSlot.tier >= 88 and yen < topSlot.price and (farmLvl >= 3 or wave >= 15) then
+                    -- Hold Yen to place Gojo [Reborn] (4000) / Geto [Evo] (5000) / Yuta / Toji / Sukuna!
+                    return false
+                end
+            end
+        end
+
+        -- PHASE C: Greedy Speedwagon Farm Rush (uses 100 BaseHP buffer to max Speedwagon Lv.7 ASAP!)
+        if farmModel and wave < 75 then
+            local fLvl, fMax = getCurrentAndMaxUpgrade(farmModel)
+            if fLvl < fMax then
+                -- If BaseHP >= 55, tolerate minor 5-8 HP leaks until W17 to max Speedwagon way faster!
+                -- If BaseHP < 55 OR W17-22 (Toji miniboss), reinforce carry to Lv.3-4 first.
+                local earlyDefenseReady = true
+                if (not greedyEcoSafe) or (wave >= 17 and wave <= 22) then
+                    local needLvl = (not greedyEcoSafe) and 4 or 3
+                    local maxCarryLvl = 0
+                    for _, m in ipairs(combatModels) do
+                        local lvl = getCurrentAndMaxUpgrade(m)
+                        if lvl > maxCarryLvl then maxCarryLvl = lvl end
+                    end
+                    if maxCarryLvl < needLvl then earlyDefenseReady = false end
+                end
+
+                if earlyDefenseReady then
+                    local fPrice = getUpgradePrice(farmModel)
+                    if fPrice and yen >= fPrice and canAct("upg_farm", 0.16) then
+                        pcall(function() unitEvent:FireServer("Upgrade", { unit = farmModel }) end)
+                        logLine(string.format("Upgraded Speedwagon -> Lv.%d/%d (%d Yen)", fLvl + 1, fMax, fPrice))
+                        return true
+                    elseif fPrice and wave <= 22 and greedyEcoSafe and fPrice <= 10500 then
+                        -- Hold Yen for Speedwagon upgrade while BaseHP is healthy!
+                        return false
+                    end
+                end
+            end
+        end
+
+        -- PHASE D: Smart Combat Upgrades (ranked by Tier * TraitMultiplier / Cost^0.52)
+        local bestUpgModel, bestUpgPrice, bestUpgScore, bestLvl, bestMax = nil, nil, -1, 0, 0
+        local highestUn = nil
+
+        for _, m in ipairs(combatModels) do
+            local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
+            if lvl < maxLvl then
+                local price = getUpgradePrice(m)
+                if price and price > 0 then
+                    local tier = getUnitTier(m.Name)
+                    local iuuid = m:GetAttribute("IUUID")
+                    local pInfo = iuuid and syncPlaced[iuuid]
+                    local tMult = getTraitDpsMultiplier(pInfo and pInfo.trait)
+
+                    -- Milestone & phase bonuses (Gojo Domain, W18+ Itadori/Toji early carry, W85+ Anti-Air Hybrids!)
+                    local milestoneBonus = 1.0
+                    if m.Name == "Gojo [Reborn]" and lvl == 5 then
+                        milestoneBonus = 1.65
+                    elseif wave >= 85 and HYBRID_UNITS[m.Name] then
+                        milestoneBonus = 1.35
+                    elseif m.Name == "Toji [Evo]" and wave >= 18 then
+                        milestoneBonus = 1.25
+                    elseif wave <= 32 and m.Name == "Itadori [Evo]" then
+                        milestoneBonus = 1.25
+                    end
+
+                    -- Score favors high-tier, Miracle-traited carries and cost-efficient early upgrades
+                    local score = (tier * tier * tMult * milestoneBonus) / (price ^ 0.52)
+
+                    if yen >= price then
+                        if score > bestUpgScore then
+                            bestUpgScore = score
+                            bestUpgModel = m
+                            bestUpgPrice = price
+                            bestLvl = lvl
+                            bestMax = maxLvl
+                        end
+                    elseif tier >= 90 and tMult >= 2.5 and (not highestUn or price < highestUn) then
+                        -- Track top Miracle S-tier carry so we don't dump Yen into low-tier fillers when close
+                        highestUn = price
+                    end
+                end
+            end
+        end
+
+        if bestUpgModel and bestUpgPrice then
+            -- If an S-tier Miracle carry upgrade is almost affordable (within 1.5x current Yen) and bestUpgModel is low-tier (<76), save for the carry!
+            if highestUn and getUnitTier(bestUpgModel.Name) < 76 and yen >= highestUn * 0.65 then
+                return false
+            end
+            if canAct("upg_unit", 0.16) then
+                pcall(function() unitEvent:FireServer("Upgrade", { unit = bestUpgModel }) end)
+                logLine(string.format("Upgraded %s Lv.%d/%d (%d Yen)", bestUpgModel.Name, bestLvl + 1, bestMax, bestUpgPrice))
+                return true
+            end
+        end
+
+        return false
+    end
+
+    -- ============================================================================
+    -- 10. MAIN MATCH LOOP (FULL PCALL ARMOR + LIVE HUD REFRESH)
+    -- ============================================================================
+    pcall(buildPathSamples)
+    pcall(buildSpotCache)
+
+    local function runSafe(label, fn, ...)
+        local ok, res = pcall(fn, ...)
+        if not ok then
+            logLine("[ERR:" .. label .. "] " .. tostring(res))
+            return nil
+        end
+        return res
+    end
+
+    local function refreshMatchHud(wave, yen, placedCount, finished)
+        if not CONFIG.Enabled then
+            updateHud(string.format("PAUSED | W%d | Yen: %d", wave, yen))
+            return
+        end
+        if finished then
+            updateHud(string.format("Run #%d Finished (W%d)\nRestarting...", runNumber, wave))
+            return
+        end
+        local cp = cgState and (cgState.cp or 0) or 0
+        local orbs = cgState and (cgState.orbs or 0) or 0
+        local hp = getBaseHP()
+        local rCnt = cgState and type(cgState.rules) == "table" and #cgState.rules or 0
+        local aCnt = cgState and type(cgState.augments) == "table" and #cgState.augments or 0
+        updateHud(string.format(
+            "#%d W:%d L:%d | W%d/100 HP:%d\nYen:%d | SP:%d | Orbs:%d\nU:%d R:%d/3 A:%d/2 | %s",
+            runNumber, winsCount, lossesCount, wave, hp, yen, cp, orbs, placedCount, rCnt, aCnt, lastResultStr
+        ))
+    end
+
+    while alive do
+        local wave = runSafe("getWave", getWave) or 0
+        local yen = runSafe("getYen", getYen) or 0
+        local started = runSafe("started", isGameStarted) == true
+        local finished = runSafe("finished", isGameFinished) == true
+        local placedModels = runSafe("placed", getOwnedPlacedModels) or {}
+
+        -- Always refresh HUD immediately at top of tick so values NEVER go stale during actions!
+        pcall(refreshMatchHud, wave, yen, #placedModels, finished)
+
+        -- Detect in-place match restart (wave dropped back to <=1 or GameFinished cleared)
+        if matchFinishedHandled and (not finished) and wave <= 1 then
+            runSafe("reset", resetRunState)
+        elseif lastWaveSeen >= 8 and wave <= 1 and wave > 0 then
+            runSafe("reset", resetRunState)
+        end
+        if wave > 0 then lastWaveSeen = wave end
+
+        if CONFIG.Enabled then
+            -- Auto-start vote
+            if not started and not finished and Packets and Packets.StartVoteRequest and canAct("startVote", 2.0) then
+                pcall(function() Packets.StartVoteRequest:Fire() end)
+            end
+
+            -- Auto-skip wave backup
+            if started and not finished and (runSafe("canSkip", canSkipWave) == true) and Packets and Packets.SkipVoteRequest and canAct("skipWave", 0.5) then
+                pcall(function() Packets.SkipVoteRequest:Fire(true) end)
+            end
+
+            -- Auto-retry backup if GameFinished == true
+            if finished and voteEvent and canAct("endRetry", 4.0) then
+                pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
+            end
+
+            if not finished then
+                -- Dynamic 3-gear speed controller (Chaos 100 -> Chaos 50 at W55 -> Safe 2x at W70 or HP<=55 on W50+)
+                runSafe("gear", updateSpeedGear, wave, getBaseHP())
+
+                -- Keep active abilities + boss targeting synced
+                runSafe("abilities", manageAbilitiesAndTargeting, placedModels, wave)
+
+                -- 1. Free Culling actions (Prep Vote, AutoRemove, Free TraitHunter Orbs, Soul Collector, Inheritance, HUD Forfeit)
+                local didFree = runSafe("freeCG", processFreeCullingActions, placedModels)
+
+                -- 2. Cursed Tablet SP purchases (Rules -> Early Recruits -> Augments -> Duplicators -> Recruits -> Orbs)
+                if not didFree then
+                    runSafe("shopCG", processCursedTabletShop, placedModels)
+                end
+
+                -- 3. Yen placement & upgrades (Wave 1 Itadori -> Speedwagon -> S/A carries -> Max Speedwagon -> Smart Upgrades)
+                runSafe("yen", processYenActions, placedModels)
+
+                -- Refresh HUD again after actions complete
+                local postPlaced = runSafe("placed2", getOwnedPlacedModels) or placedModels
+                pcall(refreshMatchHud, getWave(), getYen(), #postPlaced, finished)
+            end
+        end
+
+        task.wait(CONFIG.TickInterval)
+    end
+end
+
+-- ============================================================================
+-- 11. ENTRYPOINT DISPATCH (LOBBY vs MATCH)
+-- ============================================================================
+local isLobbyVal = ReplicatedStorage:WaitForChild("IsLobby", 15)
+local isLobby = false
+if isLobbyVal and isLobbyVal:IsA("BoolValue") then
+    isLobby = isLobbyVal.Value
+else
+    isLobby = (game.PlaceId == LOBBY_PLACE_ID)
+end
+
+if isLobby then
+    runLobby()
+else
+    runMatch()
+end
