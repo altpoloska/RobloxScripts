@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.2
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.3
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -49,11 +49,11 @@ local CONFIG = {
     GcPulseFrames = tonumber(env.gcPulseFrames) or 10, -- Rendered frames per pulse so Roblox runs DynamicGeometry/TextureManager::garbageCollectIncremental!
     LogToFile = (env.logToFile == true or env.LogToFile == true), -- Off by default for 24/7 clones; set getgenv().logToFile = true to enable
     LogFileName = "culling_extreme_log.txt",
-    AutoSellFarmWave = 92, -- Sell Speedwagon on W92 so Gojo/Toji/Geto/Nobara are 100% maxed well before W100 Kurourushi!
+    AutoSellFarmWave = 97, -- Keep Jackpot Speedwagon (18.75k/w) until W97 (+93k extra Yen!), then liquidate for W100!
     GreedyHpThreshold = 75, -- Safer W1-W20 Speedwagon eco threshold at 10 FPS (prevents W11 burst leaks!)
-    ChaosCapMidWave = 60, -- Gear 2 (W60-W95): smooth ChaosEnemyCap 100 -> 60 (fast Chaos, no 100-mob overflow!)
+    ChaosCapMidWave = 40, -- Gear 2 (W40-W95): smooth ChaosEnemyCap 100 -> 60 (stops W43-W59 100-mob + Exploder chain-stun pileups!)
     Safe2xWave = 96, -- Gear 3 (W96-W100): smooth 2x Speed for final waves & W100 Kurourushi (no wave-skip benefit on W100 + zero 10-FPS stutter!)
-    Emergency2xHp = tonumber(env.emergency2xHp) or 55, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed if BaseHP <= 55 on W50+!
+    Emergency2xHp = tonumber(env.emergency2xHp) or 65, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed if BaseHP <= 65 on W20+!
     AutoCodes = (env.autoCodes ~= false and env.AutoCodes ~= false),
     AdminAbuseAlert = (env.adminAbuseAlert ~= false and env.AdminAbuseAlert ~= false),
     AutoSummonOnAbuse = (env.autoSummonOnAbuse ~= false and env.AutoSummonOnAbuse ~= false),
@@ -204,7 +204,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v4.2",
+        username = "CG Extreme Auto v4.3",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -484,7 +484,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v4.2 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.3 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -512,7 +512,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v4.2 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.3 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -820,7 +820,7 @@ local TARGET_SETTINGS = {
     AutoSkip = true,
     AutoStart = true,
     SkipEndRewards = true,
-    AutoAbilityOnPlace = true,
+    AutoAbilityOnPlace = false, -- Managed per-unit so Jogo (+30% enemy speed!) & Geto (Uzumaki spirit-wipe!) NEVER auto-fire!
     ConfirmSell = false,
     SelectOnPlace = false,
 
@@ -1190,7 +1190,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v4.2 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v4.3 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1533,7 +1533,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.2 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.3 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1546,7 +1546,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.2 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.3 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1559,7 +1559,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.2 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.3 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1756,7 +1756,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v4.2 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.3 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -1938,27 +1938,33 @@ local UNIT_TIERS = {
     ["Itadori [Evo]"] = 88,  -- 824.4 raw DPS (#4 raw DPS in pool!) + Divergent Fist + Black Flash -> W1-W35 solo carry!
     ["Todo [Evo]"]    = 86,  -- 786.0 raw DPS, Native Hybrid (100% vs W100 Flying!), Besto Frendo synergy
     ["Nobara [Evo]"]  = 84,  -- 616.0 raw DPS, Air placement (100% vs W100 Flying!), Range 34
-    ["Mahito [Evo]"]  = 82,  -- 444.4 raw DPS, wide 50-deg Cone, 3 scaling passives, Range 32
-    ["Megumi [Evo]"]  = 78,  -- 430.0 raw DPS, Cone + Toad special, Range 34
-    ["Jogo [Evo]"]    = 76,  -- 360.0 raw DPS, Burn AoE + Blazing Trail (+25% dmg amp), Range 34
-    ["Nanami [Evo]"]  = 70,  -- 242.9 raw DPS, Weak Point debuff + Overtime
+    ["Mahito [Evo]"]  = 81,  -- 444.4 raw DPS, wide 50-deg Cone, 3 scaling passives, Range 32 (Ground-only)
+    ["Megumi [Evo]"]  = 83,  -- 430.0 raw DPS, AUTO-SWITCHED TO NUE (Hybrid 100% vs Flying + 1.5s Stun + 4s BypassStunImmunity Flying Toad!)
+    ["Jogo [Evo]"]    = 74,  -- 360.0 raw DPS, Burn AoE (Blazing Trail DISABLED so it NEVER speeds up bosses +30%!)
+    ["Nanami [Evo]"]  = 70,  -- 242.9 raw DPS, Weak Point debuff + Overtime (Ground-only)
     ["Maki"]          = 35,  -- PostU4: 78.9 DPS -> AutoRemoved from W1 (3x Itadori opener handles W1-W40 solo!)
     ["Takuma"]        = 20,  -- PostU4: 36.7 DPS -> AutoRemoved from W1
     ["Inumaki"]       = 10,  -- 31.2 DPS -> AutoRemoved from W1
 }
 
--- Units whose SpecialAbility requires manual unit selection (do NOT call RegisterAutoUse / bare SpecialAbility)
+-- Units whose SpecialAbility must NOT be registered for AutoUse:
+--   * Todo / Yuta: require manual ally selection
+--   * Jogo [Evo]: Blazing Trail gives SpeedMultiplier = 1.3 (+30% ENEMY SPEED to Kurourushi Flying across the whole map!!)
+--   * Geto [Evo]: Uzumaki WIPES all 150 Spirits (-30% DMG) and DESTROYS Rainbow Dragon (Geto's ONLY Anti-Air attack!)
 local MANUAL_SPECIAL_UNITS = {
     ["Todo [Evo]"] = true, -- Boogie Woogie swaps 2 units
     ["Yuta [Evo]"] = true, -- Cursed Mimicry requires selecting 1 ally
+    ["Jogo [Evo]"] = true, -- NEVER auto-cast Blazing Trail (+30% enemy speed!)
+    ["Geto [Evo]"] = true, -- Keep permanent 150 Spirits (+30% DMG) + permanent Hybrid Rainbow Dragon!
 }
 
 -- Hybrid & Air Anti-Air units (deal 100% full damage to W100 Kurourushi Flying; Ground deals 50%)
 local HYBRID_UNITS = {
-    ["Toji [Evo]"]   = true, -- Cursed Pistols AutoUse -> Hybrid (+250% Boss!)
-    ["Geto [Evo]"]   = true, -- Native Hybrid (987 raw DPS)
-    ["Todo [Evo]"]   = true, -- Native Hybrid (786 raw DPS)
-    ["Nobara [Evo]"] = true, -- Air unit (616 raw DPS, 100% vs W100 Flying!)
+    ["Toji [Evo]"]   = true, -- Cursed Pistols AutoUse -> Hybrid
+    ["Geto [Evo]"]   = true, -- Native Hybrid + permanent 150-Spirit Rainbow Dragon (Uzumaki disabled!)
+    ["Todo [Evo]"]   = true, -- Native Hybrid (786 raw DPS — highest steady Air DPS after Gojo!)
+    ["Nobara [Evo]"] = true, -- Air unit (616 raw DPS, Hairpin 390% mid-map exit burst + Straw Resonance +15%!)
+    ["Megumi [Evo]"] = true, -- Auto-switched via Ten Shadows -> Nue (Form 3 = Hybrid + 1.5s Stun + 4s BypassStunImmunity Toad vs Flying!)
 }
 
 -- Dedicated single-target / boss-shredder units on W40-W99 boss waves
@@ -1970,15 +1976,16 @@ local BOSS_FOCUS_UNITS = {
     ["Itadori [Evo]"] = true, -- Only first 2 copies lock Boss on W40-W99; copy #3 clears leaks on "First"!
 }
 
--- Duplicator preference (Gojo [Reborn] cannot be duplicated; Sukuna & Yuta are GROUND-ONLY -> strictly prioritize Toji & Geto for W100 Flying!)
+-- Duplicator preference (Gojo [Reborn] cannot be duplicated; Sukuna & Yuta are GROUND-ONLY -> strictly prioritize Hybrid/Air!)
 local DUPLICATOR_PRIORITY = {
-    ["Toji [Evo]"]    = 100, -- #1 (100% W100 WR at 3x!): melts both Ground (+250% Boss) & W100 Kurourushi Flying (Hybrid)!
-    ["Geto [Evo]"]    = 98,  -- #2: 987 raw DPS + native Hybrid 100% vs W100 Kurourushi Flying!
-    ["Todo [Evo]"]    = 94,  -- Native Hybrid fallback if neither Toji nor Geto dropped by W74
-    ["Nobara [Evo]"]  = 92,  -- Pure Air fallback vs W100 Kurourushi Flying
-    ["Sukuna"]        = 89,  -- Ground-only! Never steal late Duplicators from Toji/Geto!
-    ["Yuta [Evo]"]    = 88,  -- Ground-only! Never steal late Duplicators from Toji/Geto!
-    ["Itadori [Evo]"] = 86,  -- Early wave <= 18 opener only (1 Duplicator -> 2x Itadori, saving 3 Dups for Toji/Geto!)
+    ["Geto [Evo]"]    = 100, -- #1: 987 raw DPS x 1.3 (150 Spirits) + permanent Hybrid Rainbow Dragon + Slow/Poison/Stun curses!
+    ["Toji [Evo]"]    = 99,  -- #2: x3.5 Boss DMG vs Ground bosses + Hybrid Cursed Pistols vs Flying!
+    ["Todo [Evo]"]    = 95,  -- #3: 786 raw DPS steady Hybrid vs W100 Kurourushi Flying!
+    ["Nobara [Evo]"]  = 91,  -- Air + 390% Hairpin burst + Straw Resonance +15% dmg amp
+    ["Megumi [Evo]"]  = 90,  -- Nue Hybrid + 4s BypassStunImmunity Flying Toad chain-stun!
+    ["Yuta [Evo]"]    = 88,  -- Ground-only! Never steal late Duplicators from Hybrid/Air!
+    ["Sukuna"]        = 87,  -- Ground-only! Never steal late Duplicators from Hybrid/Air!
+    ["Itadori [Evo]"] = 86,  -- Early W1-W22 opener (2 Dups -> 3x Itadori prevents W43-W55 Exploder chain-stun leaks!)
     ["Mahito [Evo]"]  = 78,
 }
 
@@ -1993,21 +2000,21 @@ local RULE_PRIORITY = {
     "LoneWolf",         -- Fallback
 }
 
--- Augment priority calibrated from live 29-run Extreme telemetry (YouAreMe = 9/9 100% WR, CursedJackpot = 100% survival past W80!)
+-- Augment priority calibrated from 169-run Extreme telemetry (YouAreMe = 58/58 100% WR! TheStrongest = net -23.5% board DPS trap!)
 local AUGMENT_SCORES = {
-    YouAreMe            = 100, -- 9/9 (100% WR live!): 25% kills rise as 2x allies tanking & shredding leaks + W100 Kurourushi!
-    CursedJackpot       = 98,  -- -50% SPA + 2x SP -> drains full pool early (23+ unit boards, 0 mid-game deaths!)
-    BestoFrendo         = 92,  -- Free Itadori + FREE Hybrid Todo [Evo] (instant Anti-Air insurance for W55-W75!)
-    SoulCollector       = 90,  -- ~29 free permanent stat enhancements over 100 Extreme waves
-    BlackFlashFever     = 86,  -- Strong crit DPS scaling (250%->400%)
-    TenderSouls         = 72,  -- Crit stun 0.5s x4
-    CursedAura          = 58,  -- Weak passive chip
-    TheStrongest        = 54,  -- +100% strongest, -30% others
-    CursedInheritance   = 48,  -- Sell transfer
-    DoYouFeelLucky      = 42,  -- 50% gamble
-    Greed               = 20,  -- -20% dmg penalty (avoid)
-    HeavenlyRestriction = 15,  -- Anti-synergy with TraitHunter (avoid)
-    GodlyPact           = 1,   -- Sacrifices whole board -> vulnerable to W100 Kurourushi stun (never pick unless forced)
+    YouAreMe            = 100, -- 58W/0L (100% WR live!): 25% kills rise as 2x allies shredding leaks & W100!
+    CursedJackpot       = 98,  -- -50% SPA + 2x SP -> drains full pool early (23-26 unit boards!)
+    BlackFlashFever     = 94,  -- 83% W100 WR: huge crit DPS scaling (250%->400%)
+    SoulCollector       = 92,  -- 84% W100 WR: ~29 free permanent stat enhancements over 100 waves
+    BestoFrendo         = 90,  -- Free Itadori + FREE Hybrid Todo [Evo] (instant early Anti-Air + follow-up!)
+    TenderSouls         = 78,  -- 73% W100 WR: 4x 0.5s crit stun + triggers Nobara Straw Resonance (+15% dmg!)
+    DoYouFeelLucky      = 64,  -- Zero downside, 25% extra 3rd augment + 25% free shop item
+    CursedInheritance   = 56,  -- Synergizes with W96+ Ground-filler liquidation into Gojo/Anti-Air!
+    CursedAura          = 48,  -- Weak 0.2%/s passive chip
+    Greed               = 22,  -- -20% dmg penalty (avoid)
+    TheStrongest        = 18,  -- TRAP on 20-unit boards: +100% on 1 unit, -30% on other 19 = -23.5% total DPS!
+    HeavenlyRestriction = 14,  -- Anti-synergy with TraitHunter (avoid)
+    GodlyPact           = 1,   -- Sacrifices whole board -> vulnerable to W100 Kurourushi stun
 }
 
 -- Trait score table (covers BOTH internal names & DisplayNames)
@@ -2326,7 +2333,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v4.2 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.3 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -2355,16 +2362,16 @@ local function runMatch()
         end))
     end
 
-    -- Dynamic 3-Gear Speed Controller (Full Chaos W1-W100 when healthy + Emergency 2x Brake ONLY if BaseHP <= 30!):
-    --   Gear 1 (W1-W59):  ChaosMode ON, ChaosEnemyCap = 100 (full turbo)
-    --   Gear 2 (W60-W100): ChaosMode ON, ChaosEnemyCap = 60  (fast late-game Chaos without 100-mob pileups)
-    --   Gear 3 (EMERGENCY ONLY: W50+ & BaseHP <= 30, or W >= Safe2xWave): ChaosMode OFF + 2x Speed -> saves critical runs!
+    -- Dynamic 3-Gear Speed Controller:
+    --   Gear 1 (W1-W39):  ChaosMode ON, ChaosEnemyCap = 100 (full turbo)
+    --   Gear 2 (W40-W95): ChaosMode ON, ChaosEnemyCap = 60  (prevents W43-W59 100-mob + 5-Exploder chain-stun pileups!)
+    --   Gear 3 (W96-W100 OR W20+ & BaseHP <= 65): ChaosMode OFF + 2x Speed -> saves W40-W49 leaks & smooth W100 Kurourushi!
     local settingsEvent = events and events:FindFirstChild("SettingsEvent")
     local speedReqEvent = events and events:FindFirstChild("GameSpeedRequest")
     local function updateSpeedGear(wave, baseHp)
         if not settingsEvent then return end
         local wantGear = 1
-        if wave >= CONFIG.Safe2xWave or (wave >= 50 and baseHp <= CONFIG.Emergency2xHp) then
+        if wave >= CONFIG.Safe2xWave or (wave >= 20 and baseHp <= CONFIG.Emergency2xHp) then
             wantGear = 3
         elseif wave >= CONFIG.ChaosCapMidWave then
             wantGear = 2
@@ -3021,8 +3028,11 @@ local function runMatch()
             -- Guaranteed 3x Itadori opener spread cleanly down the street:
             -- #1 Spawn (Band 0) -> #2 Crosswalk bend (Band 1) -> #3 S-Chicane by burning car (Band 2, catches all W1-W35 leaks!)
             wantBand = (sameNameCount == 0) and 0 or ((sameNameCount == 1) and 1 or 2)
+        elseif unitName == "Nobara [Evo]" then
+            -- Hairpin ONLY detonates 6x65%=390% on EnemyExited! NEVER place in Band 3 near Base (boss reaches Base before exiting range!)
+            wantBand = (sameNameCount == 0) and 0 or ((sameNameCount == 1) and 1 or 2)
         elseif HYBRID_UNITS[unitName] then
-            -- Mythic Hybrids/Air (Todo, Nobara): cover Front-Mid (1) -> S-Chicane (2) -> Back (3)
+            -- Mythic Hybrids (Todo, Megumi-Nue): cover Front-Mid (1) -> S-Chicane (2) -> Back (3)
             local m = sameNameCount % 3
             wantBand = (m == 0) and 1 or ((m == 1) and 2 or 3)
         else
@@ -3141,20 +3151,23 @@ local function runMatch()
         -- Fallback scan along full path curb (if front/mid is completely packed, or Air rooftops for Nobara!)
         if #sampledPath > 0 then
             local scanDists = (placementType == "Air") and { 5.0, 7.5, 9.5, 11.0 } or { 3.5, 5.5, 7.5 }
+            local maxT = (unitName == "Nobara [Evo]") and 0.68 or 0.96
             for i = 1, #sampledPath, 2 do
                 local pt = sampledPath[i]
-                for _, dist in ipairs(scanDists) do
-                    for a = 0, 7 do
-                        local ang = (a / 8) * math.pi * 2
-                        local cx = pt.pos.X + math.cos(ang) * dist
-                        local cz = pt.pos.Z + math.sin(ang) * dist
-                        local valid = validateSpotAt(cx, cz, pt.pos.Y, radius, height, placementType, rayParams)
-                        if valid then
-                            local dPath = distToPathXZ(valid.X, valid.Z)
-                            local sc = scoreSpot(valid, false, dPath)
-                            if sc and sc > bestScore then
-                                bestScore = sc
-                                bestPos = valid
+                if pt.t <= maxT then
+                    for _, dist in ipairs(scanDists) do
+                        for a = 0, 7 do
+                            local ang = (a / 8) * math.pi * 2
+                            local cx = pt.pos.X + math.cos(ang) * dist
+                            local cz = pt.pos.Z + math.sin(ang) * dist
+                            local valid = validateSpotAt(cx, cz, pt.pos.Y, radius, height, placementType, rayParams)
+                            if valid then
+                                local dPath = distToPathXZ(valid.X, valid.Z)
+                                local sc = scoreSpot(valid, false, dPath)
+                                if sc and sc > bestScore then
+                                    bestScore = sc
+                                    bestPos = valid
+                                end
                             end
                         end
                     end
@@ -3365,13 +3378,39 @@ local function runMatch()
                     end
                 end
 
+                -- Stage 1a-secret: Guarantee at least ONE main carry (>=85, e.g. Itadori #1) hits Paladin/Miracle (>=84) FIRST
+                -- so unlucky Speedwagon Jackpot rolls NEVER leave our W20-W45 opener stuck on Demon/Ethereal!
+                if not target and not lateGuard then
+                    local anyFrontSecret = false
+                    local bestCarry, bestCarryPri = nil, -1
+                    for _, p in ipairs(cgState.placed) do
+                        if not p.economy and getUnitTier(p.unit) >= 85 then
+                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                            if tScore >= 84 then
+                                anyFrontSecret = true
+                                break
+                            else
+                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                if pri > bestCarryPri then
+                                    bestCarryPri = pri
+                                    bestCarry = p
+                                end
+                            end
+                        end
+                    end
+                    if not anyFrontSecret and bestCarry then
+                        target = bestCarry
+                    end
+                end
+
                 -- Stage 1b: Roll JACKPOT (1.5x FarmMoneyMult = 18,750 Yen/wave = +468k extra Yen!) on Speedwagon!
-                -- Only 5 Mythical traits exist -> hits Jackpot in ~5-7 free orbs (capped at 18 orbs, only W1-W55).
-                if not target and wave <= 55 and farmOrbsSpent < 18 then
+                -- Capped at 10 orbs (accepts Wealth 82+ after 6 tries) so W25-W45 carries are NEVER orb-starved!
+                if not target and wave <= 48 and farmOrbsSpent < 10 then
+                    local wantFarmScore = (farmOrbsSpent >= 6) and 82 or 100
                     for _, p in ipairs(cgState.placed) do
                         if p.economy then
                             local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
-                            if tScore < 100 then
+                            if tScore < wantFarmScore then
                                 target = p
                                 break
                             end
@@ -3648,8 +3687,7 @@ local function runMatch()
             end
         end
 
-        -- 2a. PRIORITY #2a: ONLY 1 early Duplicator (130 SP -> W8!) on starter Itadori [Evo] -> 2x Itadori!
-        -- Saving the other 3 Duplicators (and 170 SP early!) gives 3x-4x Toji/Geto for W100 Kurourushi Flying AND drains pool way faster!
+        -- 2a. PRIORITY #2a: Duplicator #1 (130 SP -> W8!) on starter Itadori [Evo] -> 2x Itadori!
         local itadoriOwned = countPlacedByName(placedModels, "Itadori [Evo]")
         for _, h in ipairs(cgState.hud or {}) do
             if h.unit == "Itadori [Evo]" and not h.offer then
@@ -3672,6 +3710,15 @@ local function runMatch()
             return false
         end
 
+        -- 2c. PRIORITY #2c: Duplicator #2 (170 SP -> W14!) -> 3x Itadori [Evo] (Band 0 + Band 1 + Band 2)!
+        -- Eliminates W43-W55 Exploder chain-stun & Flyer bleed losses while STILL keeping 2 Duplicators (max per lineage!) for Geto/Toji!
+        if itadoriOwned < 3 and wave <= 22 and shop.Duplicator and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 2) and dupPrice <= 175 then
+            if shop.Duplicator.enabled and buyBestDuplicator(86) then
+                return true
+            end
+            return false
+        end
+
         -- 3. PRIORITY #3: Rule #3 (BossSlayer, 180 SP -> +25% dmg to W20 TAJA & all 11 bosses!)
         if rulesOwned < 3 and shop.Rule and (shop.Rule.remaining == nil or shop.Rule.remaining > 0) then
             if shop.Rule.enabled then
@@ -3680,7 +3727,7 @@ local function runMatch()
             return false
         end
 
-        -- 4. PRIORITY #4: Augment #1 (255 SP -> YouAreMe / CursedJackpot / BestoFrendo right before W20 TAJA!)
+        -- 4. PRIORITY #4: Augment #1 (255 SP -> YouAreMe / CursedJackpot / BestoFrendo right around W20!)
         if augsOwned < 1 and shop.Augment and (shop.Augment.remaining == nil or shop.Augment.remaining > 0) then
             if shop.Augment.enabled then
                 return buyBestAugment()
@@ -3688,24 +3735,24 @@ local function runMatch()
             return false
         end
 
-        -- 5. PRIORITY #5: Grab remaining 3 Duplicators STRICTLY for TRUE HYBRID S-Tiers (Toji [Evo] = 100 / Geto [Evo] = 98)!
+        -- 5. PRIORITY #5: Grab remaining 2 Duplicators STRICTLY for TRUE HYBRID S-Tiers (Geto [Evo] = 100 / Toji [Evo] = 99)!
         if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
             if buyBestDuplicator(97) then
                 return true
             end
         end
 
-        -- 6. PRIORITY #6: Anti-Air Starvation Guard & Early Recruits -> drain Rare/Epic/Leg pool so we ALWAYS have Anti-Air before W55 Flyers!
+        -- 6. PRIORITY #6: Cheap early recruits (first ~7 pulls up to 180 SP) to start draining Rare/Epic/Leg pool without delaying Augment #2!
         local totalRoster = combatCount + (tonumber(cgState.hudCount) or 0)
         local recruitPrice = (shop.Recruit and tonumber(shop.Recruit.price)) or 9999
-        if (hybridOwned == 0 and wave < 48 and recruitPrice <= 330) or (totalRoster < 7 and wave < 34 and recruitPrice <= 240) then
+        if totalRoster < 6 and wave < 32 and recruitPrice <= 180 then
             if shop.Recruit and shop.Recruit.enabled then
                 return buyRecruit()
             end
             return false
         end
 
-        -- 7. PRIORITY #7: Augment #2 (330 SP) -> once we have Anti-Air OR by W48!
+        -- 7. PRIORITY #7: ALWAYS grab Augment #2 (330 SP) right away (W32-W36!) — never block Augment #2 behind Rare/Leg pool RNG!
         if augsOwned < 2 and shop.Augment and (shop.Augment.remaining == nil or shop.Augment.remaining > 0) then
             if shop.Augment.enabled then
                 return buyBestAugment()
@@ -3713,14 +3760,14 @@ local function runMatch()
             return false
         end
 
-        -- 8. PRIORITY #8: Remaining Duplicators -> STRICTLY Toji / Geto (97+) until W74; if 0 Toji/Geto by W74, allow Hybrid Todo (94) / Air Nobara (92)!
+        -- 8. PRIORITY #8: Remaining Duplicators -> STRICTLY Geto / Toji (97+) until W70; from W70+ allow Hybrid Todo (95) / Nobara (91) / Megumi-Nue (90)!
         if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
             local remDup = tonumber(shop.Duplicator.remaining) or 1
             local minDupPri = 97
-            if wave >= 82 then
+            if wave >= 80 then
                 minDupPri = 88
-            elseif wave >= 74 and remDup > 1 then
-                minDupPri = 92 -- Fallback to Hybrid Todo [Evo] (94) / Air Nobara [Evo] (92) while saving final Dup for Toji/Geto!
+            elseif wave >= 70 and remDup > 1 then
+                minDupPri = 90 -- Fallback to Hybrid Todo (95) / Nobara (91) / Megumi-Nue (90) while saving final Dup for Geto/Toji!
             end
             if buyBestDuplicator(minDupPri) then
                 return true
@@ -3825,11 +3872,22 @@ local function runMatch()
             if m.Name ~= "Speedwagon" then
                 local cfg = m:FindFirstChild("configuration")
                 local spec = cfg and cfg:FindFirstChild("SpecialAbility")
-                -- Auto-enable RegisterAutoUse on units with usable active abilities (Gojo, Sukuna, Toji, Geto, Jogo, Megumi)
-                if spec and type(spec.Value) == "string" and spec.Value ~= "" and not MANUAL_SPECIAL_UNITS[m.Name] then
+                -- Sync RegisterAutoUse (toggle): ON for safe active abilities (Gojo, Sukuna, Toji, Megumi-Toad),
+                -- EXPLICITLY OFF for MANUAL_SPECIAL_UNITS (Jogo +30% enemy speed!, Geto Uzumaki spirit-wipe!, Todo, Yuta)!
+                if spec and type(spec.Value) == "string" and spec.Value ~= "" then
                     local okTag, hasAuto = pcall(CollectionService.HasTag, CollectionService, m, "AutoUse")
-                    if not (okTag and hasAuto) and canAct("autouse_" .. tostring(m:GetAttribute("IUUID") or m.Name), 2.5) then
+                    local wantAuto = (not MANUAL_SPECIAL_UNITS[m.Name])
+                    if okTag and (hasAuto ~= wantAuto) and canAct("autouse_" .. tostring(m:GetAttribute("IUUID") or m.Name), 2.5) then
                         pcall(function() unitEvent:FireServer("RegisterAutoUse", { unit = m }) end)
+                    end
+                end
+
+                -- Auto-switch Megumi [Evo] -> Ten Shadows Form 3 (Nue = UnitType "Hybrid" + 1.5s Stun + 4s BypassStunImmunity Flying Toad!)
+                if (m.Name == "Megumi [Evo]" or m.Name == "Megumi") and Packets and Packets.PassiveAction then
+                    local curShadow = m:GetAttribute("MegumiShadow")
+                    if curShadow ~= 3 and canAct("megumi_nue_" .. tostring(m:GetAttribute("IUUID") or m.Name), 3.0) then
+                        pcall(function() Packets.PassiveAction:Fire(m, "Ten Shadows", "Pick", 3) end)
+                        logLine("Switched " .. m.Name .. " -> Nue (Hybrid Anti-Air + Stun + Flying Toad!)")
                     end
                 end
 
@@ -3882,12 +3940,12 @@ local function runMatch()
             end
         end
 
-        -- End-of-run farm sell (W99-100): liquidate Speedwagon to finish final Gojo/Toji/Yuta upgrades
-        if farmModel and wave >= CONFIG.AutoSellFarmWave and not farmSoldThisRun and not hasAugment("CursedInheritance") then
+        -- End-of-run farm sell (W97+): liquidate Speedwagon to finish final Gojo/Toji/Geto/Anti-Air upgrades
+        if farmModel and wave >= CONFIG.AutoSellFarmWave and not farmSoldThisRun then
             local anyUnmaxedCarry = false
             for _, m in ipairs(combatModels) do
                 local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
-                if lvl < maxLvl and getUnitTier(m.Name) >= 80 then
+                if lvl < maxLvl and (getUnitTier(m.Name) >= 80 or HYBRID_UNITS[m.Name]) then
                     anyUnmaxedCarry = true
                     break
                 end
@@ -3897,6 +3955,51 @@ local function runMatch()
                 logLine("Wave " .. wave .. ": selling Speedwagon for final boss upgrades")
                 pcall(function() unitEvent:FireServer("Sell", { unit = farmModel }) end)
                 return true
+            end
+        end
+
+        -- W96-W100 Emergency Carry-Max Liquidation:
+        -- NEVER enter W100 Kurourushi with Gojo [Reborn] stuck at L1-L6 (L7 Unlimited Void = 22W/0L 100% WR!) or unmaxed Hybrid carries!
+        -- Liquidate low-tier Ground-only fillers (Nanami -> Jogo -> Mahito) when short on Yen for Gojo/Toji/Geto/Todo/Nobara/Megumi!
+        if wave >= 96 and unitEvent and (farmSoldThisRun or farmModel == nil or wave >= 98) and #combatModels >= 10 then
+            local needUnit, needPrice = nil, nil
+            for _, m in ipairs(combatModels) do
+                local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
+                if lvl < maxLvl and (m.Name == "Gojo [Reborn]" or HYBRID_UNITS[m.Name]) then
+                    local p = getUpgradePrice(m)
+                    if p and p > yen then
+                        if (not needUnit) or m.Name == "Gojo [Reborn]" or (needUnit.Name ~= "Gojo [Reborn]" and getUnitTier(m.Name) > getUnitTier(needUnit.Name)) then
+                            needUnit = m
+                            needPrice = p
+                        end
+                    end
+                end
+            end
+            if needUnit and needPrice and canAct("liquidate_filler", 1.5) then
+                local worstFiller, worstScore = nil, 1e9
+                for _, m in ipairs(combatModels) do
+                    local isGroundFiller = (m.Name == "Nanami [Evo]" or m.Name == "Jogo [Evo]" or m.Name == "Mahito [Evo]")
+                    if needUnit.Name == "Gojo [Reborn]" and not isGroundFiller and m.Name == "Itadori [Evo]" then
+                        isGroundFiller = true -- Gojo Unlimited Void (100% WR!) beats a 4th Ground Itadori on W100!
+                    end
+                    if isGroundFiller then
+                        local lvl = getCurrentAndMaxUpgrade(m)
+                        if lvl >= 3 then
+                            local iuuid = m:GetAttribute("IUUID")
+                            local pInfo = iuuid and syncPlaced[iuuid]
+                            local sc = getUnitTier(m.Name) * 100 + getTraitScore(pInfo and pInfo.trait, m.Name)
+                            if sc < worstScore then
+                                worstScore = sc
+                                worstFiller = m
+                            end
+                        end
+                    end
+                end
+                if worstFiller then
+                    logLine(string.format("W%d Liquidation: selling %s to fund %s (%d/%d Yen)", wave, worstFiller.Name, needUnit.Name, math.floor(yen), needPrice))
+                    pcall(function() unitEvent:FireServer("Sell", { unit = worstFiller }) end)
+                    return true
+                end
             end
         end
 
