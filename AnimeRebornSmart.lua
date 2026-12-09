@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v4.6
+    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v4.7
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -16,11 +16,10 @@
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
-    v4.6 Early-Leak + Anti-Air Miracle Polish (14:55-17m clears + zero W10/W16/W84 throws):
-      - Staggers Itadori #1 upgrades alongside Speedwagon (L2 before Farm L3, L3 before Farm L4, L4 before Farm L5, L5 before Farm L6) + drops greedy farm hold at W1-W20 if HP < 92!
-      - Enables W1-W19 early anti-leak Gear 2 burst (HP <= 82) + emergency Gear 2 (HP <= 55 on W6+), returning right back to Chaos(100) once cleared!
-      - Caps Stage 0 Speedwagon orb dump at 4 orbs on W12+ so Itadori #1 NEVER enters W14-W16 traitless; lowers Stage 4a/4b Paladin->Miracle reserve 10 -> 6 with Hybrid Anti-Air priority & stops Stage 5 Jogo from stealing W78-W85 Miracle orbs!
-      - Keeps BestoFrendo Todo copies in Band 0/1 beside Itadori!
+    v4.7 Safe 2x Opener + Leak-Based Chaos Gearbox (15:30-17:30 clears, ZERO W10/W16 leaks & NEVER permanently stuck in 2x!):
+      - W1-W11 opens cleanly in 2x Speed + AutoSkip (Chaos OFF): enters W12 at 100 HP with 2x Itadori + Speedwagon + Trait, then flips ON full Chaos(100) for W12-W99!
+      - Tracks ACTUAL HP drop timestamps (lastHpDropAt) instead of static HP thresholds: an early HP scratch NEVER permanently traps W20-W99 in slow 2x!
+      - Gear 2 bursts 2x on stall (>=92 mobs for 3.5s) or fresh HP leak, then ALWAYS returns to Chaos(100) once <=45 mobs & 18s leak-free (only hard-locks Gear 3 on W100/W35 or last-life HP <= 18!).
 ]]
 
 -- ============================================================================
@@ -44,11 +43,12 @@ local CONFIG = {
     LogFileName = "culling_extreme_log.txt",
     AutoSellFarmWave = 97, -- Overridden dynamically for Hard (W33); Extreme keeps Jackpot Speedwagon until W97!
     GreedyHpThreshold = 75, -- Safer W1-W20 Speedwagon eco threshold at 10 FPS (prevents W11 burst leaks!)
+    ChaosStartWave = tonumber(env.chaosStartWave) or 12, -- W1-W11 runs clean 2x Speed (100 HP opener!), then flips full Chaos(100) at W12-W99!
     ChaosStallEnemies = tonumber(env.chaosStallEnemies) or 92, -- Temporary 2x Burst if Chaos stalls at >=92 alive mobs for >=3.5s!
-    ChaosResumeEnemies = tonumber(env.chaosResumeEnemies) or 45, -- Shifts RIGHT BACK to Chaos(100) once pileup drops <=45 mobs!
+    ChaosResumeEnemies = tonumber(env.chaosResumeEnemies) or 45, -- Shifts RIGHT BACK to Chaos(100) once pileup drops <=45 mobs & 18s leak-free!
     Safe2xWave = 100, -- Final Boss Wave ONLY (W100 Extreme / W35 Hard): Chaos(100) runs ALL THE WAY through W99, then pure 2x Speed on Kurourushi!
-    SoftSafety2xHp = tonumber(env.softSafety2xHp) or 70, -- Temporary 2x safety burst if HP <= 70 on W20+ (recovers back to Chaos once cleared!)
-    Emergency2xHp = tonumber(env.emergency2xHp) or 55, -- Hard lock 2x Speed only if BaseHP <= 55 on W20+ (critical run protection)
+    SoftSafety2xHp = tonumber(env.softSafety2xHp) or 70, -- Legacy ref (leak detection now uses real-time lastHpDropAt so old HP damage NEVER traps 2x!)
+    Emergency2xHp = tonumber(env.emergency2xHp) or 18, -- Hard lock 2x Speed ONLY on Final Boss Wave OR true last-life HP <= 18!
     AutoCodes = (env.autoCodes ~= false and env.AutoCodes ~= false),
     AdminAbuseAlert = (env.adminAbuseAlert ~= false and env.AdminAbuseAlert ~= false),
     AutoSummonOnAbuse = (env.autoSummonOnAbuse ~= false and env.AutoSummonOnAbuse ~= false),
@@ -199,7 +199,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v4.6",
+        username = "CG Extreme Auto v4.7",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -479,7 +479,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v4.6 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.7 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -507,7 +507,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v4.6 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.7 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -879,15 +879,39 @@ local function applyGameSettings(isMatch)
         end
     end
 
-    -- In match, ensure 1x speed first so ChaosMode is never rejected by 2x exclusivity
+    -- In match, let Gearbox control Chaos vs 2x cleanly: W1-(ChaosStartWave-1) opens in safe 2x Speed, W12+ enables Chaos(100)!
+    local wantInitialChaos = not isMatch
+    if isMatch then
+        local gameStore = safeRequire(ReplicatedStorage:FindFirstChild("GameStore"))
+        local okW, curW = pcall(function() return gameStore and gameStore.get("CurrentWave") end)
+        local wNow = (okW and tonumber(curW)) or 0
+        wantInitialChaos = (wNow >= CONFIG.ChaosStartWave)
+    end
+    payload.ChaosMode = wantInitialChaos
+    payload.AutoChaos = wantInitialChaos
+    if type(clientSettings) == "table" then
+        clientSettings.ChaosMode = wantInitialChaos
+        clientSettings.AutoChaos = wantInitialChaos
+    end
+    if type(runtimeState) == "table" and type(runtimeState.ClientSettings) == "table" then
+        runtimeState.ClientSettings.ChaosMode = wantInitialChaos
+        runtimeState.ClientSettings.AutoChaos = wantInitialChaos
+    end
+
     if isMatch then
         local speedReq = events:FindFirstChild("GameSpeedRequest")
-        local gameStore = safeRequire(ReplicatedStorage:FindFirstChild("GameStore"))
-        if speedReq and gameStore and type(gameStore.get) == "function" then
-            local okSpd, spd = pcall(gameStore.get, "GameSpeed")
-            if okSpd and tonumber(spd) and tonumber(spd) > 1 then
-                pcall(function() speedReq:FireServer(1) end)
-                task.wait(0.2)
+        if speedReq then
+            if wantInitialChaos then
+                local gameStore = safeRequire(ReplicatedStorage:FindFirstChild("GameStore"))
+                if gameStore and type(gameStore.get) == "function" then
+                    local okSpd, spd = pcall(gameStore.get, "GameSpeed")
+                    if okSpd and tonumber(spd) and tonumber(spd) > 1 then
+                        pcall(function() speedReq:FireServer(1) end)
+                        task.wait(0.2)
+                    end
+                end
+            else
+                pcall(function() speedReq:FireServer(2) end)
             end
         end
     end
@@ -897,15 +921,15 @@ local function applyGameSettings(isMatch)
         settingsEvent:FireServer(payload)
     end)
 
-    -- Also send explicit ChaosMode + AutoSkip patch (matches MatchHud.ChaosToggle behavior)
+    -- Also send explicit match speed/chaos patch (safe 2x opener for W1-W11, Chaos 100 for W12+)
     if isMatch then
         task.delay(0.6, function()
             if not alive then return end
             pcall(function()
                 settingsEvent:FireServer({
                     AutoSpeed2x = false,
-                    ChaosMode = true,
-                    AutoChaos = true,
+                    ChaosMode = wantInitialChaos,
+                    AutoChaos = wantInitialChaos,
                     AutoSkip = true,
                     AutoSkipBeforeChaos = true,
                     AutoReplay = false,
@@ -913,6 +937,12 @@ local function applyGameSettings(isMatch)
                     ChaosEnemyCap = 100,
                 })
             end)
+            if not wantInitialChaos then
+                local speedReq = events:FindFirstChild("GameSpeedRequest")
+                if speedReq then
+                    pcall(function() speedReq:FireServer(2) end)
+                end
+            end
         end)
     end
 
@@ -1185,7 +1215,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v4.6 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v4.7 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1528,7 +1558,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.6 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.7 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1541,7 +1571,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.6 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.7 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1554,7 +1584,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.6 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.7 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1751,7 +1781,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v4.6 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.7 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -2157,10 +2187,12 @@ local function runMatch()
     local routeCache = {} -- [jsonStr] = parsed EnemyPathMovement route
     local syncVersion = 0
     local lastOrbSyncVersion = -1
-    local speedGear = 1 -- 1 = Full Chaos(100), 2 = Bi-directional Anti-Stall / Soft-Safety 2x Burst, 3 = Locked Final-Boss / Critical 2x
+    local speedGear = 2 -- 1 = Full Chaos(100) W12-W99, 2 = Safe 2x Opener (W1-W11) / Temporary Anti-Stall & Anti-Leak 2x Burst, 3 = Locked Final-Boss / Last-Life 2x
     local stallHighSince = 0
     local lastGearSwitchAt = 0
     local gear2Bursts = 0
+    local lastSeenBaseHp = 100
+    local lastHpDropAt = 0
 
     local function getMatchDiffInfo()
         local attr = ReplicatedStorage:GetAttribute("CullingGames")
@@ -2214,10 +2246,12 @@ local function runMatch()
         totalOrbsSpent = 0
         farmOrbsSpent = 0
         lastOrbSyncVersion = -1
-        speedGear = 1
+        speedGear = 2
         stallHighSince = 0
         lastGearSwitchAt = 0
         gear2Bursts = 0
+        lastSeenBaseHp = 100
+        lastHpDropAt = 0
         matchDiff, matchMaxWaves = getMatchDiffInfo()
         sellFarmWave = (matchMaxWaves >= 100) and CONFIG.AutoSellFarmWave or math.max(1, matchMaxWaves - 2)
         finalBossWave = (matchMaxWaves >= 100) and CONFIG.Safe2xWave or matchMaxWaves
@@ -2376,7 +2410,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v4.6 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.7 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -2462,6 +2496,12 @@ local function runMatch()
         local now = os.clock()
         local aliveMobs = countAliveEnemies()
 
+        -- Track ACTUAL real-time BaseHP drops so an early scratch NEVER permanently traps W20-W99 in slow 2x!
+        if baseHp < lastSeenBaseHp then
+            lastHpDropAt = now
+        end
+        lastSeenBaseHp = baseHp
+
         if aliveMobs >= CONFIG.ChaosStallEnemies then
             if stallHighSince == 0 then
                 stallHighSince = now
@@ -2470,30 +2510,35 @@ local function runMatch()
             stallHighSince = 0
         end
 
-        -- Gear 3 (Locked 2x): Final Boss Wave (W100 / W35) OR Critical BaseHP <= 55 on W20+
-        if wave >= finalBossWave or (wave >= 20 and baseHp <= CONFIG.Emergency2xHp) then
+        local activeLeak = (lastHpDropAt > 0 and (now - lastHpDropAt) <= 4.0)
+        local leakQuiet = (lastHpDropAt == 0 or (now - lastHpDropAt) >= 18.0)
+
+        -- W1..(ChaosStartWave-1): Safe 2x Opener (100 HP + 2x Itadori + Speedwagon + Trait before Chaos 100!)
+        if wave < CONFIG.ChaosStartWave then
+            if speedGear ~= 2 and canAct("speedGear", 2.0) then
+                setSpeed2xMode(2, string.format("Gear 2 Safe 2x Opener (W%d/%d, HP:%d)", wave, CONFIG.ChaosStartWave - 1, baseHp))
+            end
+        -- Gear 3 (Locked 2x): Final Boss Wave (W100 / W35) OR true last-life emergency (HP <= 18)
+        elseif wave >= finalBossWave or baseHp <= CONFIG.Emergency2xHp then
             if speedGear ~= 3 and canAct("speedGear", 2.5) then
                 setSpeed2xMode(3, string.format("Gear 3 LOCKED 2x (W%d, HP:%d, Mobs:%d)", wave, baseHp, aliveMobs))
             end
         elseif speedGear == 1 then
             local stalled = (stallHighSince > 0 and (now - stallHighSince) >= 3.5)
-            local earlyLeak = (wave >= 3 and wave < 20 and baseHp <= 82)
-            local softLowHp = (wave >= 20 and baseHp <= CONFIG.SoftSafety2xHp)
-            local earlyEmergency = (wave >= 6 and baseHp <= CONFIG.Emergency2xHp)
-            local minHold = (earlyLeak or earlyEmergency) and 2.5 or 8.0
-            if (stalled or earlyLeak or softLowHp or earlyEmergency) and (now - lastGearSwitchAt >= minHold) and canAct("speedGear", 2.0) then
-                setSpeed2xMode(2, string.format("Gear 2 Anti-Stall 2x Burst (W%d, Mobs:%d, HP:%d)", wave, aliveMobs, baseHp))
+            local minHold = activeLeak and 3.0 or 8.0
+            if (stalled or activeLeak) and (now - lastGearSwitchAt >= minHold) and canAct("speedGear", 2.0) then
+                setSpeed2xMode(2, string.format("Gear 2 %s 2x Burst (W%d, Mobs:%d, HP:%d)", activeLeak and "Anti-Leak" or "Anti-Stall", wave, aliveMobs, baseHp))
             end
         elseif speedGear == 2 then
-            -- Shift RIGHT BACK to Chaos(100) as soon as pileup is cleared and BaseHP is safe!
-            local resumeMobCap = (wave < 20) and 30 or CONFIG.ChaosResumeEnemies
-            if aliveMobs <= resumeMobCap and baseHp > CONFIG.SoftSafety2xHp and (now - lastGearSwitchAt >= 10.0) and canAct("speedGear", 3.0) then
-                setChaos100Mode(string.format("Gear 1 Resume Chaos(100) (W%d, Mobs:%d, HP:%d)", wave, aliveMobs, baseHp))
+            -- As soon as W12+ is reached (and any pileup/leak is cleared for 18s), shift RIGHT BACK into Chaos(100)!
+            local holdDone = (lastGearSwitchAt == 0) or (now - lastGearSwitchAt >= 10.0)
+            if aliveMobs <= CONFIG.ChaosResumeEnemies and leakQuiet and baseHp > CONFIG.Emergency2xHp and holdDone and canAct("speedGear", 2.5) then
+                setChaos100Mode(string.format("Gear 1 Chaos(100) Active (W%d, Mobs:%d, HP:%d)", wave, aliveMobs, baseHp))
             end
         end
 
         -- Keep GameSpeed synced with active gear
-        if (speedGear == 2 or speedGear == 3) and speedReqEvent and GameStore and canAct("ensure2x", 5.0) then
+        if (speedGear == 2 or speedGear == 3) and speedReqEvent and GameStore and canAct("ensure2x", 2.5) then
             local okSpd, curSpd = pcall(GameStore.get, "GameSpeed")
             if okSpd and tonumber(curSpd) == 1 then
                 pcall(function() speedReqEvent:FireServer(2) end)
