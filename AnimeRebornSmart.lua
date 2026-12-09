@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.3
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.4
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -51,7 +51,7 @@ local CONFIG = {
     LogFileName = "culling_extreme_log.txt",
     AutoSellFarmWave = 97, -- Keep Jackpot Speedwagon (18.75k/w) until W97 (+93k extra Yen!), then liquidate for W100!
     GreedyHpThreshold = 75, -- Safer W1-W20 Speedwagon eco threshold at 10 FPS (prevents W11 burst leaks!)
-    ChaosCapMidWave = 40, -- Gear 2 (W40-W95): smooth ChaosEnemyCap 100 -> 60 (stops W43-W59 100-mob + Exploder chain-stun pileups!)
+    ChaosCapMidWave = 60, -- Gear 2 (W60-W95): smooth ChaosEnemyCap 100 -> 70 (3-4 min faster runs while 3x Itadori + Aug#2 + Emergency2xHp handle W1-W59 at 100 HP!)
     Safe2xWave = 96, -- Gear 3 (W96-W100): smooth 2x Speed for final waves & W100 Kurourushi (no wave-skip benefit on W100 + zero 10-FPS stutter!)
     Emergency2xHp = tonumber(env.emergency2xHp) or 65, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed if BaseHP <= 65 on W20+!
     AutoCodes = (env.autoCodes ~= false and env.AutoCodes ~= false),
@@ -204,7 +204,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v4.3",
+        username = "CG Extreme Auto v4.4",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -484,7 +484,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v4.3 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.4 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -512,7 +512,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v4.3 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.4 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -1190,7 +1190,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v4.3 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v4.4 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1533,7 +1533,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.3 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.4 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1546,7 +1546,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.3 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.4 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1559,7 +1559,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.3 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.4 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1756,7 +1756,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v4.3 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.4 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -1976,15 +1976,15 @@ local BOSS_FOCUS_UNITS = {
     ["Itadori [Evo]"] = true, -- Only first 2 copies lock Boss on W40-W99; copy #3 clears leaks on "First"!
 }
 
--- Duplicator preference (Gojo [Reborn] cannot be duplicated; Sukuna & Yuta are GROUND-ONLY -> strictly prioritize Hybrid/Air!)
+-- Duplicator preference (Gojo [Reborn] cannot be duplicated; Toji Cursed Pistols is ONLY 440 stunnable Air DPS vs Geto 1,176.5 UNSTUNNABLE Dragon & Todo 920-1,050 DPS + 25% Slow!)
 local DUPLICATOR_PRIORITY = {
-    ["Geto [Evo]"]    = 100, -- #1: 987 raw DPS x 1.3 (150 Spirits) + permanent Hybrid Rainbow Dragon + Slow/Poison/Stun curses!
-    ["Toji [Evo]"]    = 99,  -- #2: x3.5 Boss DMG vs Ground bosses + Hybrid Cursed Pistols vs Flying!
-    ["Todo [Evo]"]    = 95,  -- #3: 786 raw DPS steady Hybrid vs W100 Kurourushi Flying!
-    ["Nobara [Evo]"]  = 91,  -- Air + 390% Hairpin burst + Straw Resonance +15% dmg amp
-    ["Megumi [Evo]"]  = 90,  -- Nue Hybrid + 4s BypassStunImmunity Flying Toad chain-stun!
-    ["Yuta [Evo]"]    = 88,  -- Ground-only! Never steal late Duplicators from Hybrid/Air!
-    ["Sukuna"]        = 87,  -- Ground-only! Never steal late Duplicators from Hybrid/Air!
+    ["Geto [Evo]"]    = 100, -- #1 (cap 1->3): 1,176.5 STUN-IMMUNE Rainbow Dragon Air DPS + 550% W100 Uzumaki nuke!
+    ["Todo [Evo]"]    = 96,  -- #2 (cap 3->5): 786-1,050 Air DPS + 25% Air Slow + Boogie Woogie (+50% Crit / +100% CritDMG)!
+    ["Megumi [Evo]"]  = 93,  -- #3 (cap 3->5): Nue Hybrid + 4s BypassStunImmunity Flying Toad chain-stun (up to 20s freeze!)
+    ["Nobara [Evo]"]  = 91,  -- Air + 390% Hairpin exit burst + Straw Resonance +15% team amp
+    ["Toji [Evo]"]    = 89,  -- Base cap 2 already melts Ground bosses; NEVER steal late Dups from Geto/Todo/Megumi!
+    ["Yuta [Evo]"]    = 88,  -- Ground-only!
+    ["Sukuna"]        = 87,  -- Ground-only!
     ["Itadori [Evo]"] = 86,  -- Early W1-W22 opener (2 Dups -> 3x Itadori prevents W43-W55 Exploder chain-stun leaks!)
     ["Mahito [Evo]"]  = 78,
 }
@@ -2125,6 +2125,8 @@ local function runMatch()
 
     local GameStore = safeRequire(ReplicatedStorage:WaitForChild("GameStore", 15))
     local Packets = safeRequire(ReplicatedStorage:FindFirstChild("Packets"))
+    local EnemyPathMovement = safeRequire(ReplicatedStorage:FindFirstChild("EnemyPathMovement"))
+    local GameScheduler = safeRequire(libs and libs:FindFirstChild("GameScheduler"))
     local PlacementCheck = safeRequire(libs and libs:FindFirstChild("PlacementCheck"))
     local RegistryAPI = safeRequire(libs and libs:FindFirstChild("RegistryAPI"))
     local BuffLib = safeRequire(libs and libs:FindFirstChild("BuffLib"))
@@ -2153,6 +2155,8 @@ local function runMatch()
     local totalOrbsSpent = 0
     local farmOrbsSpent = 0
     local localTraitLock = {} -- [iuuid] = { trait = string, setAt = os.clock() } prevents 0.5s cgSync race from EVER overwriting Paladin/Miracle!
+    local getoMinBossDist = {} -- [iuuid] = closest XZ dist Kurourushi Flying has reached (triggers W100 Uzumaki right before exit!)
+    local routeCache = {} -- [jsonStr] = parsed EnemyPathMovement route
     local syncVersion = 0
     local lastOrbSyncVersion = -1
     local speedGear = 1 -- 1 = Chaos(100), 2 = Chaos(50), 3 = Safe 2x (Chaos OFF + 2x Speed)
@@ -2174,6 +2178,8 @@ local function runMatch()
         table.clear(badSpots)
         table.clear(lastActionCooldowns)
         table.clear(localTraitLock)
+        table.clear(getoMinBossDist)
+        table.clear(routeCache)
         farmSoldThisRun = false
         totalOrbsSpent = 0
         farmOrbsSpent = 0
@@ -2333,7 +2339,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v4.3 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.4 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -2383,10 +2389,10 @@ local function runMatch()
                     settingsEvent:FireServer({
                         ChaosMode = true,
                         AutoSkip = true,
-                        ChaosEnemyCap = 60,
+                        ChaosEnemyCap = 70,
                     })
                 end)
-                logLine("Gear 2 (W" .. wave .. "): ChaosEnemyCap -> 60 (fast late Chaos)")
+                logLine("Gear 2 (W" .. wave .. "): ChaosEnemyCap -> 70 (fast late Chaos)")
             elseif wantGear == 3 then
                 pcall(function()
                     settingsEvent:FireServer({
@@ -3418,17 +3424,22 @@ local function runMatch()
                     end
                 end
 
-                -- Stage 2: Secret (Paladin 84 / Miracle* 90+) FIRST on S-Tier carries (Gojo / Toji / Yuta / Geto / Sukuna)!
-                if not target and not lateGuard then
+                -- Stage 2: Secret (Paladin 84 / Miracle* 90+) FIRST on S-Tier carries (Gojo / Geto / Toji / Yuta / Sukuna)!
+                -- Even at W95+, NEVER leave Gojo [Reborn] or Geto [Evo] stuck on Slayer/Demon if we have >=2 orbs!
+                if not target and ((not lateGuard) or orbsAvail >= 2) then
                     local bestPri = -1
                     for _, p in ipairs(cgState.placed) do
                         if not p.economy and getUnitTier(p.unit) >= 92 then
-                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
-                            if tScore < 84 then
-                                local pri = getUnitTier(p.unit) * 100 - tScore
-                                if pri > bestPri then
-                                    bestPri = pri
-                                    target = p
+                            local allowLate = (not lateGuard) or (p.unit == "Gojo [Reborn]" or p.unit == "Geto [Evo]")
+                            if allowLate then
+                                local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                                if tScore < 84 then
+                                    local bonus = (p.unit == "Geto [Evo]" or p.unit == "Gojo [Reborn]") and 400 or 0
+                                    local pri = getUnitTier(p.unit) * 100 + bonus - tScore
+                                    if pri > bestPri then
+                                        bestPri = pri
+                                        target = p
+                                    end
                                 end
                             end
                         end
@@ -3735,9 +3746,9 @@ local function runMatch()
             return false
         end
 
-        -- 5. PRIORITY #5: Grab remaining 2 Duplicators STRICTLY for TRUE HYBRID S-Tiers (Geto [Evo] = 100 / Toji [Evo] = 99)!
+        -- 5. PRIORITY #5: Grab remaining 2 Duplicators IMMEDIATELY ONLY for Geto [Evo] (100 -> 3x UNSTUNNABLE Rainbow Dragon + 3x Uzumaki!)
         if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
-            if buyBestDuplicator(97) then
+            if buyBestDuplicator(99) then
                 return true
             end
         end
@@ -3760,35 +3771,35 @@ local function runMatch()
             return false
         end
 
-        -- 8. PRIORITY #8: Remaining Duplicators -> STRICTLY Geto / Toji (97+) until W70; from W70+ allow Hybrid Todo (95) / Nobara (91) / Megumi-Nue (90)!
+        -- 8. PRIORITY #8: Remaining Duplicators -> STRICTLY Geto (100) until W66; from W66+ allow Todo (96) / Megumi-Nue (93) / Nobara (91) — NEVER waste on Toji (89) before W85!
         if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
             local remDup = tonumber(shop.Duplicator.remaining) or 1
-            local minDupPri = 97
-            if wave >= 80 then
+            local minDupPri = 99
+            if wave >= 85 then
                 minDupPri = 88
-            elseif wave >= 70 and remDup > 1 then
-                minDupPri = 90 -- Fallback to Hybrid Todo (95) / Nobara (91) / Megumi-Nue (90) while saving final Dup for Geto/Toji!
+            elseif wave >= 76 then
+                minDupPri = 91 -- Todo (96) / Megumi-Nue (93) / Nobara (91)
+            elseif wave >= 66 and remDup > 1 then
+                minDupPri = 93 -- Todo (96) / Megumi-Nue (93) while saving final Dup for Geto [Evo]!
             end
             if buyBestDuplicator(minDupPri) then
                 return true
             end
         end
 
-        -- 9. PRIORITY #9: Keep recruiting all the way through W98 so we ALWAYS pull Gojo [Reborn], Toji #2, Geto, Sukuna & Nobara for W100!
-        if shop.Recruit and shop.Recruit.enabled and wave < 99 then
-            if buyRecruit() then return true end
-        end
-
-        -- 10. PRIORITY #10: Late-game SP sink -> buy TraitOrb (65 SP) ONLY when Recruit isn't affordable (W84+)
-        if wave >= 84 and wave < 96 and syncVersion ~= lastOrbSyncVersion and (tonumber(cgState.orbs) or 0) == 0 and shop.TraitOrb and shop.TraitOrb.enabled then
+        -- Helper to buy 65 SP TraitOrb on key carries stuck below Paladin (<84) on W84-W100 (prevents W100 Geto/Gojo/Todo stuck on Slayer!)
+        local function buyLateTraitOrb(minUnitTier)
+            if syncVersion == lastOrbSyncVersion or (tonumber(cgState.orbs) or 0) > 0 then return false end
+            if not (shop.TraitOrb and shop.TraitOrb.enabled) then return false end
             local bestTarget, bestPri = nil, -1
             for _, p in ipairs(cgState.placed or {}) do
-                if not p.economy and getUnitTier(p.unit) >= 92 then
+                if not p.economy and (getUnitTier(p.unit) >= minUnitTier or p.unit == "Todo [Evo]" or p.unit == "Geto [Evo]" or p.unit == "Gojo [Reborn]") then
                     local lock = p.iuuid and localTraitLock[p.iuuid]
                     local curT = (lock and (os.clock() - lock.setAt) < 3.0) and lock.trait or p.trait
                     local tScore = getTraitScore(curT, p.unit)
                     if tScore < 84 then
-                        local pri = getUnitTier(p.unit) * 100 - tScore
+                        local bonus = (p.unit == "Gojo [Reborn]" or p.unit == "Geto [Evo]") and 500 or (HYBRID_UNITS[p.unit] and 200 or 0)
+                        local pri = getUnitTier(p.unit) * 100 + bonus - tScore
                         if pri > bestPri then
                             bestPri = pri
                             bestTarget = p
@@ -3811,6 +3822,22 @@ local function runMatch()
                     return true
                 end
             end
+            return false
+        end
+
+        -- 9a. On W98-W100, prioritize rolling Slayer/Demon -> Paladin/Miracle on Gojo/Geto/Todo BEFORE recruiting brand-new Lv.0 units!
+        if wave >= 98 and buyLateTraitOrb(86) then
+            return true
+        end
+
+        -- 9b. Keep recruiting all the way through W98 so we ALWAYS pull Gojo [Reborn], Geto, Todo, Megumi & Nobara for W100!
+        if shop.Recruit and shop.Recruit.enabled and wave < 99 then
+            if buyRecruit() then return true end
+        end
+
+        -- 10. PRIORITY #10: Late-game SP sink (W84-W100) -> buy TraitOrb (65 SP) when Recruit isn't affordable
+        if wave >= 84 and buyLateTraitOrb(92) then
+            return true
         end
 
         -- Fallback: recruit if affordable
@@ -3918,6 +3945,210 @@ local function runMatch()
                 local curPrio = cfg and cfg:FindFirstChild("priority")
                 if curPrio and curPrio.Value ~= wantPrio and canAct("prio_" .. tostring(m:GetAttribute("IUUID") or m.Name), 1.5) then
                     pcall(function() unitEvent:FireServer("Priority", { unit = m, priority = wantPrio }) end)
+                end
+            end
+        end
+
+        -- W100 LIVE KUROURUSHI FLYING MICRO:
+        --   1) Smart Geto [Evo] Maximum: Uzumaki (550% instant nuke + 1 final Rainbow Dragon orbit!) right before Kurourushi Flying exits Geto's range!
+        --   2) Smart Todo [Evo] Boogie Woogie: teleports passed front Miracle Hybrid carries (Geto/Todo/Megumi/Toji) RIGHT AHEAD of Kurourushi Flying
+        --      with +50% Crit Chance & +100% Crit Damage for 15 seconds!
+        if wave >= 100 and #sampledPath > 0 then
+            local npcFolder = workspace:FindFirstChild("NPC")
+            local bossFolder, bossMaxHp, bossHp = nil, 0, 0
+            if npcFolder then
+                for _, ch in ipairs(npcFolder:GetChildren()) do
+                    local aliveVal = ch:FindFirstChild("Alive")
+                    local hpVal = ch:FindFirstChild("Health")
+                    if aliveVal and aliveVal.Value == true and hpVal and (tonumber(hpVal.Value) or 0) > 0 then
+                        local mh = tonumber(hpVal:GetAttribute("MaxHealth")) or tonumber(hpVal.Value) or 0
+                        if mh > bossMaxHp then
+                            bossMaxHp = mh
+                            bossHp = tonumber(hpVal.Value) or 0
+                            bossFolder = ch
+                        end
+                    end
+                end
+            end
+
+            if bossFolder and bossMaxHp >= 500000 then
+                local hpFrac = bossHp / math.max(1, bossMaxHp)
+                local bossPos = nil
+
+                -- Primary exact server-math position (works even with 3D render OFF!)
+                local routeJson = bossFolder:GetAttribute("PathRoute")
+                local moveJson = bossFolder:GetAttribute("PathMovement")
+                if type(routeJson) == "string" and type(moveJson) == "string" and EnemyPathMovement and GameScheduler then
+                    local route = routeCache[routeJson]
+                    if not route then
+                        local okDec, pts = pcall(HttpService.JSONDecode, HttpService, routeJson)
+                        if okDec and type(pts) == "table" and #pts > 1 then
+                            local okRt, rt = pcall(EnemyPathMovement.fromPoints, pts)
+                            if okRt and rt then
+                                route = rt
+                                routeCache[routeJson] = rt
+                            end
+                        end
+                    end
+                    local okMv, mv = pcall(HttpService.JSONDecode, HttpService, moveJson)
+                    if route and okMv and type(mv) == "table" and type(mv.Distance) == "number" then
+                        local okTm, nowT = pcall(GameScheduler.getTime)
+                        local elapsed = (okTm and type(nowT) == "number") and math.max(0, nowT - (tonumber(mv.StartedAt) or nowT)) or 0
+                        local spd = math.max(0, tonumber(mv.Speed) or 0)
+                        local dir = tonumber(mv.Direction) or 1
+                        local okSm, pos = pcall(EnemyPathMovement.sample, route, mv.Distance + elapsed * spd * dir, dir)
+                        if okSm and typeof(pos) == "Vector3" then
+                            bossPos = pos
+                        end
+                    end
+                end
+
+                -- Fallback: live client model HRP or TargetPoint
+                if not bossPos then
+                    local clientModels = workspace:FindFirstChild("NPC_Client_Models")
+                    local bm = clientModels and clientModels:FindFirstChild(bossFolder.Name)
+                    local hrp = bm and bm:FindFirstChild("HumanoidRootPart")
+                    if hrp and hrp:IsA("BasePart") then
+                        bossPos = hrp.Position
+                    else
+                        local tp = bossFolder:FindFirstChild("TargetPoint")
+                        if tp and typeof(tp.Value) == "Vector3" then
+                            bossPos = tp.Value
+                        end
+                    end
+                end
+
+                if bossPos and hpFrac <= 0.72 then
+                    -- Compute Kurourushi Flying's exact path progress t (0..1)
+                    local bossT, bestD2 = 0.5, math.huge
+                    for _, pt in ipairs(sampledPath) do
+                        local dx = pt.pos.X - bossPos.X
+                        local dz = pt.pos.Z - bossPos.Z
+                        local d2 = dx * dx + dz * dz
+                        if d2 < bestD2 then
+                            bestD2 = d2
+                            bossT = pt.t
+                        end
+                    end
+
+                    local syncPlaced = getSyncPlacedMap()
+
+                    -- (A) Smart Geto [Evo] Maximum: Uzumaki (550% nuke + 1 final Rainbow Dragon orbit!) right before Kurourushi Flying leaves range!
+                    for _, m in ipairs(placedModels) do
+                        if m.Name == "Geto [Evo]" then
+                            local spirits = tonumber(m:GetAttribute("GetoSpirits")) or 0
+                            if spirits >= 120 then
+                                local mp = m:GetPivot().Position
+                                local d = Vector2.new(bossPos.X - mp.X, bossPos.Z - mp.Z).Magnitude
+                                local key = tostring(m:GetAttribute("IUUID") or m)
+                                if d <= 20.5 then
+                                    local prevMin = getoMinBossDist[key]
+                                    if (not prevMin) or d < prevMin then
+                                        getoMinBossDist[key] = d
+                                        prevMin = d
+                                    end
+                                    local exitingRange = (d >= prevMin + 3.0 and d >= 13.5)
+                                    local endStretch = (bossT >= 0.78)
+                                    if (exitingRange or endStretch) and canAct("uzumaki_" .. key, 10.0) then
+                                        pcall(function() unitEvent:FireServer("SpecialAbility", { unit = m }) end)
+                                        logLine(string.format("W100 UZUMAKI NUKE! Geto (%d spirits, boss dist %.1f, t=%.2f)", spirits, d, bossT))
+                                    end
+                                end
+                            end
+                        end
+                    end
+
+                    -- (B) Smart Todo [Evo] Boogie Woogie: chase Kurourushi Flying with front Miracle Hybrid carries + +50% Crit / +100% CritDMG (15s)!
+                    if bossT >= 0.36 and bossT <= 0.90 and #cachedGroundSpots > 0 and canAct("boogie_w100", 2.8) then
+                        local readyTodo = nil
+                        for _, m in ipairs(placedModels) do
+                            if m.Name == "Todo [Evo]" and m:GetAttribute("AbilityUsedUp") ~= true then
+                                readyTodo = m
+                                break
+                            end
+                        end
+
+                        if readyTodo then
+                            local serverNow = workspace:GetServerTimeNow()
+                            local moveCarry, moveScore = nil, -1
+                            for _, m in ipairs(placedModels) do
+                                local isMovableHybrid = (m.Name == "Geto [Evo]" or m.Name == "Todo [Evo]" or m.Name == "Megumi [Evo]" or m.Name == "Toji [Evo]")
+                                if isMovableHybrid then
+                                    local bwUntil = tonumber(m:GetAttribute("BoogieWoogieUntil")) or 0
+                                    if bwUntil <= serverNow then
+                                        local mp = m:GetPivot().Position
+                                        local dBoss = Vector2.new(bossPos.X - mp.X, bossPos.Z - mp.Z).Magnitude
+                                        local udata = UNIT_DATA[m.Name]
+                                        local rngStuds = ((udata and udata.maxRange) or 31) * RANGE_TO_STUDS
+                                        local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
+                                        -- Prioritize carries Kurourushi ALREADY flew past (out of range!) OR late-stretch (+50% Crit nuke!)
+                                        local passedBy = (dBoss > rngStuds * 0.95)
+                                        if lvl >= maxLvl - 1 and (passedBy or bossT >= 0.68) then
+                                            local iuuid = m:GetAttribute("IUUID")
+                                            local pInfo = iuuid and syncPlaced[iuuid]
+                                            local tMult = getTraitDpsMultiplier(pInfo and pInfo.trait)
+                                            local airWeight = (m.Name == "Geto [Evo]") and 118 or ((m.Name == "Todo [Evo]") and 100 or ((m.Name == "Megumi [Evo]") and 75 or 55))
+                                            local sc = airWeight * tMult + (passedBy and 500 or 0)
+                                            if sc > moveScore then
+                                                moveScore = sc
+                                                moveCarry = m
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+
+                            if moveCarry then
+                                local targetT = math.clamp(bossT + 0.14, 0.24, 0.88)
+                                local targetPt = sampledPath[math.clamp(math.floor(targetT * (#sampledPath - 1)) + 1, 1, #sampledPath)].pos
+                                local radius = (UNIT_DATA[moveCarry.Name] and UNIT_DATA[moveCarry.Name].radius) or 1.25
+                                local height = (PlacementCheck and PlacementCheck.DEFAULT_HEIGHT) or 2.8112
+                                local bestSpot, bestSpotSc = nil, -1e9
+                                for _, item in ipairs(cachedGroundSpots) do
+                                    local p = item.pos
+                                    local dTarget = Vector2.new(p.X - targetPt.X, p.Z - targetPt.Z).Magnitude
+                                    if dTarget <= 16.0 and item.dist <= 9.0 then
+                                        local okChk = true
+                                        if PlacementCheck and type(PlacementCheck.check) == "function" then
+                                            local okV, valid = pcall(PlacementCheck.check, p + Vector3.new(0, 1, 0), radius, height, "Ground")
+                                            okChk = (okV and valid == true)
+                                        end
+                                        if okChk then
+                                            local splashPenalty = 0
+                                            for _, other in ipairs(placedModels) do
+                                                if other ~= moveCarry and other.Name ~= "Speedwagon" then
+                                                    local op = other:GetPivot().Position
+                                                    if Vector2.new(op.X - p.X, op.Z - p.Z).Magnitude < 3.8 then
+                                                        splashPenalty = 60
+                                                        break
+                                                    end
+                                                end
+                                            end
+                                            local sc = (20 - dTarget) * 5 + (10 - item.dist) * 2 - splashPenalty
+                                            if sc > bestSpotSc then
+                                                bestSpotSc = sc
+                                                bestSpot = p
+                                            end
+                                        end
+                                    end
+                                end
+
+                                if bestSpot then
+                                    pcall(function()
+                                        unitEvent:FireServer("SpecialAbility", {
+                                            unit = readyTodo,
+                                            Targets = {
+                                                Move = moveCarry,
+                                                Position = CFrame.new(bestSpot + Vector3.new(0, 1, 0)),
+                                                Rot = 0,
+                                            },
+                                        })
+                                    end)
+                                    logLine(string.format("W100 BOOGIE WOOGIE! Moved %s ahead of Kurourushi (t=%.2f -> +50%% Crit/+100%% CDMG!)", moveCarry.Name, bossT))
+                                end
+                            end
+                        end
+                    end
                 end
             end
         end
