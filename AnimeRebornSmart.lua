@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v4.8
+    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v4.9
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -16,10 +16,11 @@
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
-    v4.8 Anti-Air S-Chicane + Safe Miracle Bank (16-18m clears + fixes W54/W62 Paladin bricking & W100 Flying Kurourushi!):
-      - Fixes Stage 3 (>6) vs Stage 4a/4b (>=6) bug that destroyed Paladin on carries & left Sukuna/Itadori/Todo on Heavenly/Slayer: ALL tier>=80 carries lock Paladin(84+) FIRST, and Paladin->Miracle ONLY rolls with safe bank (>=14 orbs S-Tier / >=16 orbs Mythics)!
-      - Keeps Ground wave-clearers (Itadori #1-2, Sukuna, Yuta, Mahito, Jogo, Nanami) in Band 0/1 Spawn Killbox for 16-18m speed, while placing ALL Anti-Air/Hybrid carries (Geto, Toji, Todo, Nobara, Megumi-Nue) in Band 2 Prime S-Chicane (2.2x longer coverage vs 9.8M HP 1.5x-speed Flying Kurourushi!) & Gojo in Band 1 (covers both!).
-      - Ranks HeavenlyRestriction (40, zero downside) above Greed (15, -20% all DPS) & TheStrongest (12).
+    v4.9 Full End-to-End Decompiled-Source Audit Release:
+      - Toji [Evo] Cursed Inventory manual control: stops AutoUse from nerfing Toji into 1.0x Cursed Pistols on Flying Kurourushi; locks Heavenly Sword (3.5x Ground Boss / 1.75x Flying Boss +20% Range!) on boss waves & Cursed Tool (45-deg Cone + 25% Slow) on normal waves!
+      - Geto [Evo] #1-2 placed in Band 1 (overlap spawn kills -> guaranteed 150/150 GetoSpirits + permanent Rainbow Dragon + Leech/Centipede/OneEyed!) + Lv.7 Uzumaki check.
+      - True Band 2 Prime S-Chicane spot scoring (dual-sorted spotsByFront/spotsByMid + dedicated cachedAirSpots for Nobara [Evo] rooftops — fixes front-bias & early break!).
+      - Todo [Evo] Boogie Woogie Lv.7+ guard + Toji/Gojo chase weights; Yuta [Evo] Cursed Mimicry exact top-5 nearest ally filter + dual payload; Megumi #2 W100 Max Elephant 30% boss slow; CursedInheritance proactive W96+ Ground-filler feed; Low-roster W42-W75 anti-pileup Gearbox guard!
 ]]
 
 -- ============================================================================
@@ -199,7 +200,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v4.8",
+        username = "CG Extreme Auto v4.9",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -479,7 +480,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v4.8 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.9 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -507,7 +508,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v4.8 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.9 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -1215,7 +1216,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v4.8 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v4.9 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1558,7 +1559,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.8 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.9 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1571,7 +1572,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.8 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.9 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1584,7 +1585,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.8 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.9 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1781,7 +1782,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v4.8 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.9 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -1977,19 +1978,20 @@ local UNIT_TIERS = {
 --   * Jogo [Evo]: Blazing Trail gives SpeedMultiplier = 1.3 (+30% ENEMY SPEED to Kurourushi Flying across the whole map!!)
 --   * Geto [Evo]: Uzumaki WIPES all 150 Spirits (-30% DMG) and DESTROYS Rainbow Dragon (Geto's ONLY Anti-Air attack!)
 local MANUAL_SPECIAL_UNITS = {
-    ["Todo [Evo]"] = true, -- Boogie Woogie swaps 2 units
-    ["Yuta [Evo]"] = true, -- Cursed Mimicry requires selecting 1 ally
+    ["Todo [Evo]"] = true, -- Boogie Woogie swaps/teleports 1 unit manually on W100
+    ["Yuta [Evo]"] = true, -- Cursed Mimicry requires selecting 1 of 5 nearest allies
+    ["Toji [Evo]"] = true, -- Manually switch Heavenly Sword (1) on bosses vs Cursed Tool (3) on waves!
     ["Jogo [Evo]"] = true, -- NEVER auto-cast Blazing Trail (+30% enemy speed!)
-    ["Geto [Evo]"] = true, -- Keep permanent 150 Spirits (+30% DMG) + permanent Hybrid Rainbow Dragon!
+    ["Geto [Evo]"] = true, -- Keep permanent 150 Spirits (+30% DMG) + permanent Hybrid Rainbow Dragon until W100 exit nuke!
 }
 
--- Hybrid & Air Anti-Air units (deal 100% full damage to W100 Kurourushi Flying; Ground deals 50%)
+-- Hybrid, Air & Anti-Flying Boss units (deal 100%-175% full+ damage to W100 Kurourushi Flying; normal Ground deals 50%)
 local HYBRID_UNITS = {
-    ["Toji [Evo]"]   = true, -- Cursed Pistols AutoUse -> Hybrid
-    ["Geto [Evo]"]   = true, -- Native Hybrid + permanent 150-Spirit Rainbow Dragon (Uzumaki disabled!)
-    ["Todo [Evo]"]   = true, -- Native Hybrid (786 raw DPS — highest steady Air DPS after Gojo!)
+    ["Toji [Evo]"]   = true, -- Manual Heavenly Sword (3.5x * 50% = 175% vs Flying Boss +20% Range!)
+    ["Geto [Evo]"]   = true, -- Native Hybrid + permanent 150-Spirit Rainbow Dragon + W100 exit Uzumaki!
+    ["Todo [Evo]"]   = true, -- Native Hybrid (786 raw DPS + 25% Air Slow!)
     ["Nobara [Evo]"] = true, -- Air unit (616 raw DPS, Hairpin 390% mid-map exit burst + Straw Resonance +15%!)
-    ["Megumi [Evo]"] = true, -- Auto-switched via Ten Shadows -> Nue (Form 3 = Hybrid + 1.5s Stun + 4s BypassStunImmunity Toad vs Flying!)
+    ["Megumi [Evo]"] = true, -- Auto-switched via Ten Shadows -> Nue (Hybrid + 1.5s Stun) / Elephant (30% Boss Slow) + 4s Unstoppable Toad!
 }
 
 -- Dedicated single-target / boss-shredder units on W40-W99 boss waves
@@ -2410,7 +2412,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v4.8 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.9 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -2491,10 +2493,11 @@ local function runMatch()
         logLine(reasonText)
     end
 
-    local function updateSpeedGear(wave, baseHp)
+    local function updateSpeedGear(wave, baseHp, combatCount, bossActive)
         if not settingsEvent then return end
         local now = os.clock()
         local aliveMobs = countAliveEnemies()
+        local cCount = tonumber(combatCount) or 6
 
         -- Track ACTUAL real-time BaseHP drops so an early scratch NEVER permanently traps W20-W99 in slow 2x!
         if baseHp < lastSeenBaseHp then
@@ -2502,7 +2505,14 @@ local function runMatch()
         end
         lastSeenBaseHp = baseHp
 
-        if aliveMobs >= CONFIG.ChaosStallEnemies then
+        -- Low-roster W42-W75 safety: unlucky Recruit RNG (<=5 real Mythic+ units) lowers pileup trigger (58 mobs instead of 92)
+        -- and pauses Chaos during W60/W80 Bosses so 4-5 units NEVER get swarmed; normal runs (>=6 units) stay 100% full Chaos(100)!
+        local lowRosterMid = (wave >= 42 and wave <= 75 and cCount <= 5)
+        local lowRosterBoss = (bossActive == true) and ((wave >= 58 and wave <= 64 and cCount <= 5) or (wave >= 78 and wave <= 84 and cCount <= 6))
+        local stallThresh = lowRosterMid and 58 or CONFIG.ChaosStallEnemies
+        local resumeThresh = lowRosterMid and 32 or CONFIG.ChaosResumeEnemies
+
+        if aliveMobs >= stallThresh then
             if stallHighSince == 0 then
                 stallHighSince = now
             end
@@ -2524,15 +2534,16 @@ local function runMatch()
                 setSpeed2xMode(3, string.format("Gear 3 LOCKED 2x (W%d, HP:%d, Mobs:%d)", wave, baseHp, aliveMobs))
             end
         elseif speedGear == 1 then
-            local stalled = (stallHighSince > 0 and (now - stallHighSince) >= 3.5)
-            local minHold = activeLeak and 3.0 or 8.0
-            if (stalled or activeLeak) and (now - lastGearSwitchAt >= minHold) and canAct("speedGear", 2.0) then
-                setSpeed2xMode(2, string.format("Gear 2 %s 2x Burst (W%d, Mobs:%d, HP:%d)", activeLeak and "Anti-Leak" or "Anti-Stall", wave, aliveMobs, baseHp))
+            local stalled = (stallHighSince > 0 and (now - stallHighSince) >= (lowRosterMid and 2.2 or 3.5))
+            local minHold = (activeLeak or lowRosterBoss) and 3.0 or 8.0
+            if (stalled or activeLeak or lowRosterBoss) and (now - lastGearSwitchAt >= minHold) and canAct("speedGear", 2.0) then
+                local why = activeLeak and "Anti-Leak" or (lowRosterBoss and "LowRoster-Boss" or (lowRosterMid and "LowRoster-Pileup" or "Anti-Stall"))
+                setSpeed2xMode(2, string.format("Gear 2 %s 2x Burst (W%d, U:%d, Mobs:%d, HP:%d)", why, wave, cCount, aliveMobs, baseHp))
             end
         elseif speedGear == 2 then
-            -- As soon as W12+ is reached (and any pileup/leak is cleared for 18s), shift RIGHT BACK into Chaos(100)!
+            -- As soon as W12+ is reached (and any pileup/leak/low-roster boss is cleared), shift RIGHT BACK into Chaos(100)!
             local holdDone = (lastGearSwitchAt == 0) or (now - lastGearSwitchAt >= 10.0)
-            if aliveMobs <= CONFIG.ChaosResumeEnemies and leakQuiet and baseHp > CONFIG.Emergency2xHp and holdDone and canAct("speedGear", 2.5) then
+            if (not lowRosterBoss) and aliveMobs <= resumeThresh and leakQuiet and baseHp > CONFIG.Emergency2xHp and holdDone and canAct("speedGear", 2.5) then
                 setChaos100Mode(string.format("Gear 1 Chaos(100) Active (W%d, Mobs:%d, HP:%d)", wave, aliveMobs, baseHp))
             end
         end
@@ -2933,15 +2944,22 @@ local function runMatch()
         return best
     end
 
-    local function pathCoverageScore(pos, rangeStuds)
+    local function pathCoverageScore(pos, rangeStuds, preferFront)
         local count = 0
         local r2 = rangeStuds * rangeStuds
+        local isFront = (preferFront ~= false)
         for _, pt in ipairs(sampledPath) do
             local dx = pt.pos.X - pos.X
             local dz = pt.pos.Z - pos.Z
             if (dx * dx + dz * dz) <= r2 then
-                -- Speedrun Spawn-Killbox weighting: heavily favor portal/front coverage so mobs die in 3-5s (Chaos NEVER stalls!)
-                local w = (pt.t <= 0.28) and 1.70 or ((pt.t <= 0.50) and 1.15 or 0.65)
+                local w
+                if isFront then
+                    -- Spawn-Killbox weighting for Band 0/1 wave-clearers (mobs die in 3-5s so Chaos NEVER stalls!)
+                    w = (pt.t <= 0.28) and 1.70 or ((pt.t <= 0.50) and 1.15 or 0.65)
+                else
+                    -- Prime S-Chicane weighting for Band 2 Anti-Air/Boss carries & Gojo (maximizes multi-leg Flying Kurourushi coverage!)
+                    w = (pt.t >= 0.34 and pt.t <= 0.72) and 1.35 or 1.00
+                end
                 count = count + w
             end
         end
@@ -3000,28 +3018,37 @@ local function runMatch()
         end
     end
 
-    -- Pre-cached valid curb-hugging Ground spot pool (built once per match -> <2ms placement lookups!)
-    -- Covers 4 bands across 84% of lane: 0=Spawn(0.02..0.24), 1=FrontMid(0.24..0.44), 2=MidChoke(0.44..0.64), 3=BackCorridor(0.64..0.84)
+    -- Pre-cached valid curb-hugging Ground & Air rooftop spot pools (built once per match -> <3ms placement lookups!)
+    -- Covers 4 bands across 88% of lane: 0=Spawn(0.07..0.25), 1=FrontMid(0.25..0.40), 2=PrimeSChicane(0.40..0.64), 3=BackCorridor(0.64..0.88)
     local spotCacheBuilt = false
-    local cachedGroundSpots = {} -- array of { pos = Vector3, band = 0|1|2|3, dist = number, baseScore = number }
+    local cachedGroundSpots = {} -- sorted by frontScore (Band 0/1 wave-clearers)
+    local cachedGroundSpotsMid = {} -- sorted by midScore (Band 2 Prime S-Chicane & Gojo multi-leg coverage!)
+    local cachedAirSpots = {} -- Air rooftop spots for Nobara [Evo], sorted by midScore!
 
     local function buildSpotCache()
         if spotCacheBuilt then return end
         if not pathBuilt then buildPathSamples() end
         if #sampledPath == 0 then return end
         table.clear(cachedGroundSpots)
+        table.clear(cachedGroundSpotsMid)
+        table.clear(cachedAirSpots)
         local rayParams = makePlacementRayParams("Ground")
+        local airRayParams = makePlacementRayParams("Air")
+        local groundFolder = workspace:FindFirstChild("GroundPlacements")
+        local airFolder = workspace:FindFirstChild("AirPlacements")
         local seen = {}
+        local seenAir = {}
         -- Hug the curb tightly (3..10.2 studs from lane centerline) so even Lv.0 short-range units (10-13 studs!) get HUGE path coverage!
         local offsets = { 3.0, 4.5, 6.2, 8.2, 10.2 }
+        local airOffsets = { 4.5, 7.0, 9.5, 11.8 }
         local angles = 12
         for i = 1, #sampledPath, 2 do
             local pt = sampledPath[i]
             -- 4 Tier-Reserved Zones along Tokyo Colony:
-            --   Band 0 (0.07..0.25): Spawn speedrun zone (Itadori #1-2, front AoE Mythics)
-            --   Band 1 (0.25..0.40): Front-Mid zone (Itadori #3, S-Tier copy #2, Mythics)
-            --   Band 2 (0.40..0.64): PRIME S-CHICANE (53-61 studs max road coverage! 100% RESERVED for S-Tier & Top Mythics!)
-            --   Band 3 (0.64..0.88): Back Corridor (late Hybrid/S-Tier copies + Rare/Leg leak-catchers on outer row!)
+            --   Band 0 (0.07..0.25): Spawn speedrun zone (Itadori #1-2, Sukuna #1, Yuta #1, front AoE Mythics)
+            --   Band 1 (0.25..0.40): Front-Mid overlap (Gojo [Reborn] 62.5r, Geto #1-2 for 150-spirit KillInRange, Itadori #3, Toji #2)
+            --   Band 2 (0.40..0.64): PRIME S-CHICANE (geometric center hits 2 road legs -> Toji #1, Todo, Nobara, Megumi, Geto #3!)
+            --   Band 3 (0.64..0.88): Back Corridor (Rares/Legs & late overflow!)
             if pt.t >= 0.07 and pt.t <= 0.88 then
                 local band = (pt.t <= 0.25) and 0 or ((pt.t <= 0.40) and 1 or ((pt.t <= 0.64) and 2 or 3))
                 for _, dist in ipairs(offsets) do
@@ -3033,16 +3060,43 @@ local function runMatch()
                         if not seen[gKey] then
                             seen[gKey] = true
                             local hit = workspace:Raycast(Vector3.new(cx, pt.pos.Y + 16, cz), Vector3.new(0, -180, 0), rayParams)
-                            if hit and hit.Instance and hit.Instance.Name == "PlacementArea" and hit.Instance.Parent == workspace:FindFirstChild("GroundPlacements") then
+                            if hit and hit.Instance and hit.Instance.Name == "PlacementArea" and hit.Instance.Parent == groundFolder then
                                 local dPath = distToPathXZ(hit.Position.X, hit.Position.Z)
-                                -- Reject anything too far from the road to ever be useful for short-range units
                                 if dPath <= 12.5 then
-                                    table.insert(cachedGroundSpots, {
+                                    local item = {
                                         pos = hit.Position,
                                         band = band,
                                         dist = dPath,
-                                        baseScore = pathCoverageScore(hit.Position, 19.0) - dPath * 0.4,
-                                    })
+                                        frontScore = pathCoverageScore(hit.Position, 19.0, true) - dPath * 0.4,
+                                        midScore = pathCoverageScore(hit.Position, 20.5, false) - dPath * 0.35,
+                                    }
+                                    table.insert(cachedGroundSpots, item)
+                                    table.insert(cachedGroundSpotsMid, item)
+                                end
+                            end
+                        end
+                    end
+                end
+                if airFolder then
+                    for _, dist in ipairs(airOffsets) do
+                        for a = 0, 7 do
+                            local ang = (a / 8) * math.pi * 2
+                            local cx = pt.pos.X + math.cos(ang) * dist
+                            local cz = pt.pos.Z + math.sin(ang) * dist
+                            local aKey = tostring(math.floor(cx / 2.4)) .. ":" .. tostring(math.floor(cz / 2.4))
+                            if not seenAir[aKey] then
+                                seenAir[aKey] = true
+                                local hit = workspace:Raycast(Vector3.new(cx, pt.pos.Y + 34, cz), Vector3.new(0, -180, 0), airRayParams)
+                                if hit and hit.Instance and hit.Instance.Name == "PlacementArea" and hit.Instance.Parent == airFolder then
+                                    local dPath = distToPathXZ(hit.Position.X, hit.Position.Z)
+                                    if dPath <= 13.5 then
+                                        table.insert(cachedAirSpots, {
+                                            pos = hit.Position,
+                                            band = band,
+                                            dist = dPath,
+                                            midScore = pathCoverageScore(hit.Position, 21.0, false) - dPath * 0.3,
+                                        })
+                                    end
                                 end
                             end
                         end
@@ -3050,9 +3104,11 @@ local function runMatch()
                 end
             end
         end
-        table.sort(cachedGroundSpots, function(a, b) return a.baseScore > b.baseScore end)
+        table.sort(cachedGroundSpots, function(a, b) return a.frontScore > b.frontScore end)
+        table.sort(cachedGroundSpotsMid, function(a, b) return a.midScore > b.midScore end)
+        table.sort(cachedAirSpots, function(a, b) return a.midScore > b.midScore end)
         spotCacheBuilt = true
-        logLine(string.format("Spot cache ready: %d curb-hugging Ground spots (4 echelons)", #cachedGroundSpots))
+        logLine(string.format("Spot cache ready: %d Ground + %d Air rooftop spots (4 echelons)", #cachedGroundSpots, #cachedAirSpots))
     end
 
     local function findBestSpot(unitName, placedModels)
@@ -3161,8 +3217,9 @@ local function runMatch()
             -- Ground-only high-DPS carries own Band 0/1 Spawn Killbox (melts W12-W99 in 3-5s!)
             wantBand = (sameNameCount == 0) and 0 or 1
         elseif unitName == "Geto [Evo]" then
-            -- Unstunnable Anti-Air Rainbow Dragon owns Band 2 Prime S-Chicane (2.2x coverage vs 9.8M HP 1.5x-speed Flying Kurourushi!)
-            wantBand = (sameNameCount == 0) and 2 or ((sameNameCount == 1) and 1 or 2)
+            -- Geto ONLY gains GetoSpirits on KillInRange (GetoCombat.lua:288)!
+            -- #1 & #2 in Band 1 (front-mid overlap -> instant 150/150 Spirits + permanent Rainbow Dragon + Leech/Centipede/OneEyed + Boogie Woogie target!), #3 in Band 2!
+            wantBand = (sameNameCount <= 1) and 1 or 2
         elseif unitName == "Toji [Evo]" then
             -- Anti-Air Boss-shredder: #1 Prime S-Chicane (Band 2), #2 Front-Mid (Band 1), #3 S-Chicane (Band 2)!
             wantBand = (sameNameCount == 0) and 2 or ((sameNameCount == 1) and 1 or 2)
@@ -3196,9 +3253,11 @@ local function runMatch()
         local aoeType = (udata and udata.aoeType) or "Circle"
         local aoeSize = (udata and udata.aoeSize) or 10
 
+        local preferFrontCov = (wantBand <= 1 and unitName ~= "Gojo [Reborn]")
+
         local function scoreSpot(valid, inPreferredBand, dPath)
-            local baseCov = pathCoverageScore(valid, baseStuds)
-            local maxCov = pathCoverageScore(valid, maxStuds)
+            local baseCov = pathCoverageScore(valid, baseStuds, preferFrontCov)
+            local maxCov = pathCoverageScore(valid, maxStuds, preferFrontCov)
             -- HARD REJECT any spot that cannot hit the path right at Lv.0!
             if dPath > maxAllowedDistFromPath or baseCov < 2.0 then
                 return nil
@@ -3252,12 +3311,18 @@ local function runMatch()
             return score
         end
 
-        -- Fast path: evaluate pre-cached curb-hugging spots (< 4ms!), preferring spots in wantBand first!
+        -- Fast path: evaluate pre-cached curb-hugging Ground OR Air rooftop spots (< 4ms!), preferring wantBand first!
         local bestPos, bestScore = nil, -1e9
+        local pool = nil
         if placementType == "Ground" and #cachedGroundSpots > 0 then
+            pool = preferFrontCov and cachedGroundSpots or cachedGroundSpotsMid
+        elseif placementType == "Air" and #cachedAirSpots > 0 then
+            pool = cachedAirSpots
+        end
+        if pool then
             local function scanBand(onlyPreferred)
                 local checkedValid = 0
-                for _, item in ipairs(cachedGroundSpots) do
+                for _, item in ipairs(pool) do
                     if (not onlyPreferred or item.band == wantBand) and item.dist <= maxAllowedDistFromPath then
                         local p = item.pos
                         if not isSpotBlacklisted(p.X, p.Z) then
@@ -3274,7 +3339,7 @@ local function runMatch()
                                         bestScore = sc
                                         bestPos = p
                                     end
-                                    if checkedValid >= 35 then break end
+                                    if checkedValid >= 48 then break end
                                 end
                             end
                         end
@@ -3288,13 +3353,15 @@ local function runMatch()
             if bestPos then return bestPos end
         end
 
-        -- Fallback scan along full path curb (if front/mid is completely packed, or Air rooftops for Nobara!)
+        -- Fallback scan along full path curb (if front/mid is completely packed, or uncached Air rooftop!)
         if #sampledPath > 0 then
-            local scanDists = (placementType == "Air") and { 5.0, 7.5, 9.5, 11.0 } or { 3.5, 5.5, 7.5 }
-            local maxT = (unitName == "Nobara [Evo]") and 0.68 or 0.96
+            local scanDists = (placementType == "Air") and { 5.0, 7.5, 9.5, 11.5 } or { 3.5, 5.5, 7.5 }
+            local minT = (placementType == "Air" and wantBand == 2) and 0.34 or 0.05
+            local maxT = (unitName == "Nobara [Evo]") and 0.74 or 0.96
             for i = 1, #sampledPath, 2 do
                 local pt = sampledPath[i]
-                if pt.t <= maxT then
+                if pt.t >= minT and pt.t <= maxT then
+                    local ptBand = (pt.t <= 0.25) and 0 or ((pt.t <= 0.40) and 1 or ((pt.t <= 0.64) and 2 or 3))
                     for _, dist in ipairs(scanDists) do
                         for a = 0, 7 do
                             local ang = (a / 8) * math.pi * 2
@@ -3303,7 +3370,7 @@ local function runMatch()
                             local valid = validateSpotAt(cx, cz, pt.pos.Y, radius, height, placementType, rayParams)
                             if valid then
                                 local dPath = distToPathXZ(valid.X, valid.Z)
-                                local sc = scoreSpot(valid, false, dPath)
+                                local sc = scoreSpot(valid, ptBand == wantBand, dPath)
                                 if sc and sc > bestScore then
                                     bestScore = sc
                                     bestPos = valid
@@ -3312,8 +3379,8 @@ local function runMatch()
                         end
                     end
                 end
-                if bestPos and bestScore > 60 then return bestPos end
             end
+            if bestPos then return bestPos end
         end
 
         -- Final fallback: GroundPlacements or AirPlacements parts that STILL strictly reach the path at maxStuds!
@@ -3327,7 +3394,7 @@ local function runMatch()
                         if dPath <= maxStuds - 2.0 then
                             local valid = validateSpotAt(part.Position.X, part.Position.Z, part.Position.Y, radius, height, placementType, rayParams)
                             if valid then
-                                local sc = pathCoverageScore(valid, maxStuds) - dPath
+                                local sc = pathCoverageScore(valid, maxStuds, preferFrontCov) - dPath
                                 if sc > bestScore then
                                     bestScore = sc
                                     bestPos = valid
@@ -3410,20 +3477,26 @@ local function runMatch()
         if syncAutoRemove("Epic", true) then return true end
         if syncAutoRemove("Legendary", true) then return true end
 
-        -- 3. Cursed Inheritance pending prompt (free!)
+        -- 3. Cursed Inheritance pending prompt (free! Hand +35% DMG, +15% Range, +10% Crit to top W100 Anti-Air / Gojo carry!)
         if type(cgState.inheritPending) == "table" and type(cgState.inheritPending.targets) == "table" and #cgState.inheritPending.targets > 0 then
             if canAct("inherit", 1.2) then
-                local bestTarget, bestTier = cgState.inheritPending.targets[1], -1
+                local bestTarget, bestSc = cgState.inheritPending.targets[1], -1
                 for _, iuuid in ipairs(cgState.inheritPending.targets) do
                     local info = syncPlaced[iuuid]
-                    local tier = info and getUnitTier(info.unit) or 0
-                    if tier > bestTier then
-                        bestTier = tier
-                        bestTarget = iuuid
+                    if info and not info.economy then
+                        local airBonus = (info.unit == "Gojo [Reborn]" or HYBRID_UNITS[info.unit]) and 400 or 0
+                        local sc = getUnitTier(info.unit) * 10 + airBonus + getTraitScore(info.trait, info.unit)
+                        if sc > bestSc then
+                            bestSc = sc
+                            bestTarget = iuuid
+                        end
                     end
                 end
                 local res = cgInvoke({ action = "Inherit", target = bestTarget })
-                if res.ok then logLine("Applied Cursed Inheritance to top carry") end
+                if res.ok then
+                    local info = syncPlaced[bestTarget]
+                    logLine("Applied Cursed Inheritance to " .. tostring(info and info.unit or "top carry"))
+                end
                 return true
             end
         end
@@ -4056,12 +4129,13 @@ local function runMatch()
         end
 
         local itadoriBossLocked = 0
+        local megumiSeen = 0
         for _, m in ipairs(placedModels) do
             if m.Name ~= "Speedwagon" then
                 local cfg = m:FindFirstChild("configuration")
                 local spec = cfg and cfg:FindFirstChild("SpecialAbility")
-                -- Sync RegisterAutoUse (toggle): ON for safe active abilities (Gojo, Sukuna, Toji, Megumi-Toad),
-                -- EXPLICITLY OFF for MANUAL_SPECIAL_UNITS (Jogo +30% enemy speed!, Geto Uzumaki spirit-wipe!, Todo, Yuta)!
+                -- Sync RegisterAutoUse (toggle): ON for safe active abilities (Gojo, Sukuna, Megumi-Toad),
+                -- EXPLICITLY OFF for MANUAL_SPECIAL_UNITS (Toji Heavenly Sword!, Jogo +30% speed!, Geto Uzumaki!, Todo, Yuta)!
                 if spec and type(spec.Value) == "string" and spec.Value ~= "" then
                     local okTag, hasAuto = pcall(CollectionService.HasTag, CollectionService, m, "AutoUse")
                     local wantAuto = (not MANUAL_SPECIAL_UNITS[m.Name])
@@ -4070,48 +4144,80 @@ local function runMatch()
                     end
                 end
 
-                -- Auto-switch Megumi [Evo] -> Ten Shadows Form 3 (Nue = UnitType "Hybrid" + 1.5s Stun + 4s BypassStunImmunity Flying Toad!)
-                if (m.Name == "Megumi [Evo]" or m.Name == "Megumi") and Packets and Packets.PassiveAction then
-                    local curShadow = m:GetAttribute("MegumiShadow")
-                    if curShadow ~= 3 and canAct("megumi_nue_" .. tostring(m:GetAttribute("IUUID") or m.Name), 3.0) then
-                        pcall(function() Packets.PassiveAction:Fire(m, "Ten Shadows", "Pick", 3) end)
-                        logLine("Switched " .. m.Name .. " -> Nue (Hybrid Anti-Air + Stun + Flying Toad!)")
+                -- Manual Toji [Evo] Cursed Inventory (verified from Cursed_Inventory.lua:298 & TojiAttackPicker.lua:446):
+                --   * Boss waves (W20/40/60/80/98-100): Choice 1 = Heavenly Sword (3.5x Ground Boss, 1.75x Flying Boss +20% Range!)
+                --     (AutoUse erroneously picked 1.0x Cursed Pistols on Flying Kurourushi — -43% DPS & -20% Range loss!)
+                --   * Normal non-boss waves: Choice 3 = Cursed Tool (45-deg Cone AoE + +20% <50% HP + 25% Slow!)
+                if m.Name == "Toji [Evo]" then
+                    local wantWeapon = (bossActive or wave >= matchMaxWaves - 2) and 1 or 3
+                    local curWeapon = tonumber(m:GetAttribute("TojiWeaponIndex")) or 1
+                    if curWeapon ~= wantWeapon and canAct("toji_wpn_" .. tostring(m:GetAttribute("IUUID") or m.Name), 6.0) then
+                        pcall(function()
+                            unitEvent:FireServer("SpecialAbility", {
+                                unit = m,
+                                Choice = wantWeapon,
+                            })
+                        end)
+                        logLine("Switched Toji [Evo] -> " .. (wantWeapon == 1 and "Heavenly Sword (3.5x/1.75x Boss +20% Range)" or "Cursed Tool (Cone + Slow)"))
                     end
                 end
 
-                -- Auto-cast Yuta [Evo] Cursed Mimicry (Lv.7+): copies best ally AoE (Gojo 65deg Cone +15% DMG / Todo/Itadori 15-stud Circle +25% CDMG)!
+                -- Auto-switch Megumi [Evo] -> Ten Shadows:
+                --   * Megumi #1 (and odd copies): Form 3 = Nue (Hybrid 100% vs Flying + 1.5s Stun + 4s Unstoppable Toad!)
+                --   * Megumi #2 on W99-W100: Form 2 = Max Elephant (permanent 30% Boss Slow stacking with TodoAirSlow & GetoLeech!)
+                if (m.Name == "Megumi [Evo]" or m.Name == "Megumi") and Packets and Packets.PassiveAction then
+                    megumiSeen = megumiSeen + 1
+                    local wantShadow = (wave >= matchMaxWaves - 1 and megumiSeen == 2) and 2 or 3
+                    local curShadow = m:GetAttribute("MegumiShadow")
+                    if curShadow ~= wantShadow and canAct("megumi_sh_" .. tostring(m:GetAttribute("IUUID") or m.Name), 9.0) then
+                        pcall(function() Packets.PassiveAction:Fire(m, "Ten Shadows", "Pick", wantShadow) end)
+                        logLine("Switched " .. m.Name .. " -> " .. (wantShadow == 2 and "Max Elephant (30% Boss Slow!)" or "Nue (Hybrid Anti-Air + Stun!)"))
+                    end
+                end
+
+                -- Auto-cast Yuta [Evo] Cursed Mimicry (Lv.7+):
+                --   Verified in YutaKit.lua:535-619: server ONLY accepts one of the 5 NEAREST valid non-Yuta non-Farm allies in range!
                 if m.Name == "Yuta [Evo]" then
                     local yLvl = getCurrentAndMaxUpgrade(m)
                     local yKey = "yuta_mimic_" .. tostring(m:GetAttribute("IUUID") or m)
                     if yLvl >= 7 and canAct(yKey, 20.0) then
                         local yp = m:GetPivot().Position
-                        local yRng = ((UNIT_DATA["Yuta [Evo]"] and UNIT_DATA["Yuta [Evo]"].maxRange) or 34) * RANGE_TO_STUDS + 1.0
+                        local yRng = ((UNIT_DATA["Yuta [Evo]"] and UNIT_DATA["Yuta [Evo]"].maxRange) or 34) * RANGE_TO_STUDS + 0.5
                         local mimicPri = {
-                            ["Gojo [Reborn]"] = 100, -- 65-deg Cone + Light (+15% DMG)
-                            ["Todo [Evo]"]    = 90,  -- 15-stud Circle + Fierce (+25% CritDMG)
-                            ["Itadori [Evo]"] = 86,  -- 15-stud Circle + Fierce (+25% CritDMG)
-                            ["Sukuna"]        = 82,  -- Line + Fire Burn
-                            ["Geto [Evo]"]    = 78,  -- 10-stud Circle + Dark Flames
-                            ["Mahito [Evo]"]  = 74,  -- 50-deg Cone
+                            ["Gojo [Reborn]"] = 100, -- 65-deg Cone + Wind (+15% Range) + Bleed/Burn/Slow/Stun
+                            ["Todo [Evo]"]    = 94,  -- 15-stud Circle + Light (+15% DMG!)
+                            ["Itadori [Evo]"] = 88,  -- 15-stud Circle + Fierce (+25% CritDMG)
+                            ["Toji [Evo]"]    = 86,  -- Circle/Cone + Fierce (+25% CritDMG)
+                            ["Geto [Evo]"]    = 84,  -- Circle + Ice (Freeze!)
+                            ["Sukuna"]        = 80,  -- Line + Fire (Burning)
+                            ["Mahito [Evo]"]  = 76,  -- 50-deg Cone + Dark Flames
+                            ["Nobara [Evo]"]  = 72,  -- Line + Water (Slow)
+                            ["Megumi [Evo]"]  = 70,  -- Cone/Line + Dark Flames
                         }
-                        local bestAlly, bestMSc = nil, -1
+                        local candidates = {}
                         for _, ally in ipairs(placedModels) do
-                            if ally ~= m and ally.Name ~= "Speedwagon" then
-                                local msc = mimicPri[ally.Name] or 0
-                                if msc > bestMSc then
-                                    local ap = ally:GetPivot().Position
-                                    if Vector2.new(ap.X - yp.X, ap.Z - yp.Z).Magnitude <= yRng then
-                                        bestMSc = msc
-                                        bestAlly = ally
-                                    end
+                            if ally ~= m and ally.Name ~= "Speedwagon" and ally.Name ~= m.Name then
+                                local ap = ally:GetPivot().Position
+                                local d = Vector2.new(ap.X - yp.X, ap.Z - yp.Z).Magnitude
+                                if d <= yRng then
+                                    table.insert(candidates, { ally = ally, dist = d, pri = mimicPri[ally.Name] or 10 })
                                 end
+                            end
+                        end
+                        table.sort(candidates, function(a, b) return a.dist < b.dist end)
+                        local bestAlly, bestMSc = nil, -1
+                        for ci = 1, math.min(5, #candidates) do
+                            local c = candidates[ci]
+                            if c.pri > bestMSc then
+                                bestMSc = c.pri
+                                bestAlly = c.ally
                             end
                         end
                         if bestAlly then
                             pcall(function()
                                 unitEvent:FireServer("SpecialAbility", {
                                     unit = m,
-                                    Targets = { CopyTarget = bestAlly },
+                                    Targets = { [1] = bestAlly, CopyTarget = bestAlly },
                                 })
                             end)
                         end
@@ -4233,15 +4339,16 @@ local function runMatch()
 
                     local syncPlaced = getSyncPlacedMap()
 
-                    -- (A) Smart Geto [Evo] Maximum: Uzumaki (550% nuke + 1 final Rainbow Dragon orbit!) right before Kurourushi Flying leaves range!
+                    -- (A) Smart Geto [Evo] Maximum: Uzumaki (Lv.7+, 370%-550% Hybrid nuke + 1 final Rainbow Dragon orbit!) right before Kurourushi Flying leaves range!
                     for _, m in ipairs(placedModels) do
                         if m.Name == "Geto [Evo]" then
+                            local gLvl = getCurrentAndMaxUpgrade(m)
                             local spirits = tonumber(m:GetAttribute("GetoSpirits")) or 0
-                            if spirits >= 120 then
+                            if gLvl >= 7 and spirits >= 60 then
                                 local mp = m:GetPivot().Position
                                 local d = Vector2.new(bossPos.X - mp.X, bossPos.Z - mp.Z).Magnitude
                                 local key = tostring(m:GetAttribute("IUUID") or m)
-                                if d <= 20.5 then
+                                if d <= 21.0 then
                                     local prevMin = getoMinBossDist[key]
                                     if (not prevMin) or d < prevMin then
                                         getoMinBossDist[key] = d
@@ -4258,13 +4365,16 @@ local function runMatch()
                         end
                     end
 
-                    -- (B) Smart Todo [Evo] Boogie Woogie: chase Kurourushi Flying with front Miracle Hybrid carries + +50% Crit / +100% CritDMG (15s)!
-                    if bossT >= 0.36 and bossT <= 0.90 and #cachedGroundSpots > 0 and canAct("boogie_w100", 2.8) then
+                    -- (B) Smart Todo [Evo] Boogie Woogie (Lv.7+): chase Kurourushi Flying with front Miracle Hybrid/Boss carries + +50% Crit / +100% CritDMG (15s)!
+                    if bossT >= 0.36 and bossT <= 0.90 and #cachedGroundSpotsMid > 0 and canAct("boogie_w100", 2.8) then
                         local readyTodo = nil
                         for _, m in ipairs(placedModels) do
                             if m.Name == "Todo [Evo]" and m:GetAttribute("AbilityUsedUp") ~= true then
-                                readyTodo = m
-                                break
+                                local tLvl = getCurrentAndMaxUpgrade(m)
+                                if tLvl >= 7 then
+                                    readyTodo = m
+                                    break
+                                end
                             end
                         end
 
@@ -4272,8 +4382,8 @@ local function runMatch()
                             local serverNow = workspace:GetServerTimeNow()
                             local moveCarry, moveScore = nil, -1
                             for _, m in ipairs(placedModels) do
-                                local isMovableHybrid = (m.Name == "Geto [Evo]" or m.Name == "Todo [Evo]" or m.Name == "Megumi [Evo]" or m.Name == "Toji [Evo]")
-                                if isMovableHybrid then
+                                local isMovableCarry = (m.Name == "Gojo [Reborn]" or m.Name == "Geto [Evo]" or m.Name == "Toji [Evo]" or m.Name == "Todo [Evo]" or m.Name == "Megumi [Evo]")
+                                if isMovableCarry then
                                     local bwUntil = tonumber(m:GetAttribute("BoogieWoogieUntil")) or 0
                                     if bwUntil <= serverNow then
                                         local mp = m:GetPivot().Position
@@ -4287,7 +4397,10 @@ local function runMatch()
                                             local iuuid = m:GetAttribute("IUUID")
                                             local pInfo = iuuid and syncPlaced[iuuid]
                                             local tMult = getTraitDpsMultiplier(pInfo and pInfo.trait)
-                                            local airWeight = (m.Name == "Geto [Evo]") and 118 or ((m.Name == "Todo [Evo]") and 100 or ((m.Name == "Megumi [Evo]") and 75 or 55))
+                                            local airWeight = (m.Name == "Gojo [Reborn]") and 135
+                                                or ((m.Name == "Geto [Evo]") and 118
+                                                or ((m.Name == "Toji [Evo]") and 112
+                                                or ((m.Name == "Todo [Evo]") and 100 or 75)))
                                             local sc = airWeight * tMult + (passedBy and 500 or 0)
                                             if sc > moveScore then
                                                 moveScore = sc
@@ -4304,7 +4417,7 @@ local function runMatch()
                                 local radius = (UNIT_DATA[moveCarry.Name] and UNIT_DATA[moveCarry.Name].radius) or 1.25
                                 local height = (PlacementCheck and PlacementCheck.DEFAULT_HEIGHT) or 2.8112
                                 local bestSpot, bestSpotSc = nil, -1e9
-                                for _, item in ipairs(cachedGroundSpots) do
+                                for _, item in ipairs(cachedGroundSpotsMid) do
                                     local p = item.pos
                                     local dTarget = Vector2.new(p.X - targetPt.X, p.Z - targetPt.Z).Magnitude
                                     if dTarget <= 16.0 and item.dist <= 9.0 then
@@ -4431,6 +4544,34 @@ local function runMatch()
                     pcall(function() unitEvent:FireServer("Sell", { unit = worstFiller }) end)
                     return true
                 end
+            end
+        end
+
+        -- W96-W99 Cursed Inheritance Proactive Feed:
+        -- When holding CursedInheritance (up to 3 uses), sacrifice maxed weak Ground-only fillers (Nanami/Jogo/Mahito = 50% vs Flying!)
+        -- to hand +35% DMG, +15% Range & +10% Crit directly onto our #1 W100 Anti-Air / Gojo carry!
+        if wave >= 96 and wave < matchMaxWaves and unitEvent and hasAugment("CursedInheritance")
+            and cgState and (tonumber(cgState.inheritUses) or 0) < 3 and (not cgState.inheritPending)
+            and #combatModels >= 11 and canAct("inherit_feed", 2.5) then
+            local bestFeed, bestFeedSc = nil, 1e9
+            for _, m in ipairs(combatModels) do
+                if m.Name == "Nanami [Evo]" or m.Name == "Jogo [Evo]" or m.Name == "Mahito [Evo]" then
+                    local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
+                    if lvl >= math.max(6, maxLvl - 1) then
+                        local iuuid = m:GetAttribute("IUUID")
+                        local pInfo = iuuid and syncPlaced[iuuid]
+                        local sc = getUnitTier(m.Name) * 100 + getTraitScore(pInfo and pInfo.trait, m.Name)
+                        if sc < bestFeedSc then
+                            bestFeedSc = sc
+                            bestFeed = m
+                        end
+                    end
+                end
+            end
+            if bestFeed then
+                logLine(string.format("W%d CursedInheritance (%d/3): feeding %s -> top Anti-Air carry!", wave, (tonumber(cgState.inheritUses) or 0) + 1, bestFeed.Name))
+                pcall(function() unitEvent:FireServer("Sell", { unit = bestFeed }) end)
+                return true
             end
         end
 
@@ -4724,8 +4865,17 @@ local function runMatch()
                 end
 
                 if not finished then
-                    -- Dynamic 3-gear speed controller (Chaos 100 -> Chaos 50 at W55 -> Safe 2x at W70 or HP<=55 on W50+)
-                    runSafe("gear", updateSpeedGear, wave, getBaseHP())
+                    -- Count real Mythic+ combat units (>=70) for Low-Roster W42-W75 Gearbox safety
+                    local liveCombatCount = 0
+                    for _, m in ipairs(placedModels) do
+                        if m.Name ~= "Speedwagon" and getUnitTier(m.Name) >= 70 then
+                            liveCombatCount = liveCombatCount + 1
+                        end
+                    end
+                    local liveBoss = runSafe("bossAlive", isBossAlive, wave) == true
+
+                    -- Dynamic 3-gear speed controller (W1-W11 safe 2x -> W12-W99 Chaos 100 -> LowRoster/Anti-Stall 2x bursts -> W100 Locked 2x)
+                    runSafe("gear", updateSpeedGear, wave, getBaseHP(), liveCombatCount, liveBoss)
 
                     -- Keep active abilities + boss targeting synced
                     runSafe("abilities", manageAbilitiesAndTargeting, placedModels, wave)
