@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v5.1
+    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v5.2
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -16,8 +16,8 @@
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
-    v5.1 Hard (35W) Speedrun Polish & Comprehensive Adversarial Audit Release:
-      - Hard (35W) Speedrun Fixes: Speedwagon capped at Lv.3 & stops upgrading at W18 (sellFarmWave = W35 only when an unmaxed carry lacks Yen), SP order TraitHunter -> Dup #1 -> CursedWealth -> Dup #2 (3x Itadori) -> BossSlayer -> Augment #1 only (skips Augments #2/#3 so 490+ SP funnels into Recruit for 6-8 bodies vs Kurourushi Acid Barrage), Maki kept OFF AutoRemove / placeable & non-trash on Hard, Itadori #1/#2/#3 spread across Bands 0/1/2 (Prime S-Chicane!), W34 clean 2x transition holding AutoSkip OFF while aliveMobs >= 25 before W35 Kurourushi.
+    v5.2 Hard (35W) Speedrun Polish & Comprehensive Adversarial Audit Release:
+      - Hard (35W) Speedrun Fixes: Hard-only Anti-Leak threshold (baseHp <= 55 + 8s quiet recovery so harmless 5-15 HP scratches on W1-W34 never drop Chaos(100)), finalBossWave = W35 so Chaos(100) runs all the way through W34 before Gear 3 LOCKED 2x on W35 Kurourushi, Speedwagon capped at Lv.3 & stops upgrading at W18 (sellFarmWave = W35 only when an unmaxed carry lacks Yen), SP order TraitHunter -> Dup #1 -> CursedWealth -> Dup #2 (3x Itadori) -> BossSlayer -> Augment #1 only (skips Augments #2/#3 so 490+ SP funnels into Recruit for 6-8 bodies vs Kurourushi Acid Barrage), Maki kept OFF AutoRemove / placeable & non-trash on Hard, Itadori #1/#2/#3 spread across Bands 0/1/2 (Prime S-Chicane!).
       - Lobby & Infra: Queue "Closed" + watchdog timeouts, EventArea.enter() + Players.Text pod discovery, Request("play") res.ok check, Auto-Summon storage/cooldown/preSessionUUIDs/AutoLockMythicals/multi-stack capsule guards, HTTP 429 webhook retry + Admin Abuse stagger, deferred SurfaceAppearance/IdleProcessor destroy + fast ClassName filter, full Optimization/GraphicsEditor/MapRenderOptimization sync, HUD DisplayOrder fix, AFK escape wait + testing Lobby PlaceId.
       - Economy & Gearbox: AutoChaos=false everywhere + SettingsEvent-before-GameSpeedRequest ordering, AutoSkip & SkipVoteRequest gating during Gear 2/3 safety bursts, ChaosModeOn attribute check + Gear 3->2 recovery, resetRunState & EndGame Votes.GameFinish/AutoNext/runNumber fixes, W95+ Gojo/Hybrid Phase D Yen-hold & CursedInheritance-before-Liquidation, W84-W98 SP drain-lock & Duplicator SP-hold fixes, HUD 6/6 Forfeit deadlock fix, Stage 4a/4b safe orb thresholds (22/26), Phase B slot loop, Miracle C 5.0x DPS / non-farm fix.
       - Combat & Boss Micro: Kurourushi Flying Form/DisplayName detection (Extreme W100 + Hard W35), Geto Uzumaki 1.8s path-projected impact + live BuffLib range + Todo Boogie Woogie synergy, Nobara Hairpin disjoint segment separation + maxT=0.72, W96+ manual Gojo Void / Sukuna Shrine / staggered Megumi Toad, weakest-Megumi Elephant pick, Yuta pure-array Mimicry + YutaKit range + SpecialAbilitiesCD, BestoFrendo cross-band & LoneWolf fixes, Mahito/Inumaki 1.5 radius & Boogie Woogie spot blacklist.
@@ -210,7 +210,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v5.1",
+        username = "CG Extreme Auto v5.2",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -532,7 +532,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v5.1 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v5.2 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }
         local abusePing = (type(ping) == "string" and ping ~= "") and ping or nil
@@ -566,7 +566,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v5.1 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v5.2 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 }
                 task.delay(0.1 + math.random() * 2.4, function()
@@ -1297,7 +1297,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.1 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.2 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1661,7 +1661,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.1 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.2 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1674,7 +1674,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.1 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.2 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1687,7 +1687,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.1 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.2 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1764,7 +1764,7 @@ local function runJjkAutoSummon(reason)
                                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(coins), capsules), inline = true },
                                 { name = "Mode", value = tostring(reason), inline = true },
                             },
-                            footer = { text = "CG Extreme Auto v5.1 · Auto-Summon JJK" },
+                            footer = { text = "CG Extreme Auto v5.2 · Auto-Summon JJK" },
                             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                         })
                     end
@@ -1917,7 +1917,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v5.1 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v5.2 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -2434,7 +2434,7 @@ local function runMatch()
     end
     local matchDiff, matchMaxWaves = getMatchDiffInfo()
     local sellFarmWave = (matchMaxWaves >= 100) and CONFIG.AutoSellFarmWave or ((matchMaxWaves <= 35) and matchMaxWaves or math.max(1, matchMaxWaves - 2))
-    local finalBossWave = (matchMaxWaves <= 35) and math.max(1, matchMaxWaves - 1) or ((matchMaxWaves >= 100) and CONFIG.Safe2xWave or matchMaxWaves)
+    local finalBossWave = (matchMaxWaves <= 35) and matchMaxWaves or ((matchMaxWaves >= 100) and CONFIG.Safe2xWave or matchMaxWaves)
     local effectiveChaosStartWave = tonumber(env.chaosStartWave) or ((matchMaxWaves <= 35) and 1 or CONFIG.ChaosStartWave)
     speedGear = (effectiveChaosStartWave <= 1) and 1 or 2
 
@@ -2486,7 +2486,7 @@ local function runMatch()
         lastMegumiToadAt = 0
         matchDiff, matchMaxWaves = getMatchDiffInfo()
         sellFarmWave = (matchMaxWaves >= 100) and CONFIG.AutoSellFarmWave or ((matchMaxWaves <= 35) and matchMaxWaves or math.max(1, matchMaxWaves - 2))
-        finalBossWave = (matchMaxWaves <= 35) and math.max(1, matchMaxWaves - 1) or ((matchMaxWaves >= 100) and CONFIG.Safe2xWave or matchMaxWaves)
+        finalBossWave = (matchMaxWaves <= 35) and matchMaxWaves or ((matchMaxWaves >= 100) and CONFIG.Safe2xWave or matchMaxWaves)
         effectiveChaosStartWave = tonumber(env.chaosStartWave) or ((matchMaxWaves <= 35) and 1 or CONFIG.ChaosStartWave)
         speedGear = (effectiveChaosStartWave <= 1) and 1 or 2
         runNumber = runNumber + 1
@@ -2645,7 +2645,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v5.1 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v5.2 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 if runNumber ~= myRun then return end
@@ -2784,16 +2784,17 @@ local function runMatch()
             stallHighSince = 0
         end
 
-        local activeLeak = (lastHpDropAt > 0 and (now - lastHpDropAt) <= 4.0)
-        local leakQuiet = (lastHpDropAt == 0 or (now - lastHpDropAt) >= 18.0)
+        local leakHpAllowed = (matchMaxWaves > 35) or (baseHp <= 55)
+        local activeLeak = leakHpAllowed and (lastHpDropAt > 0 and (now - lastHpDropAt) <= 4.0)
+        local leakQuiet = (not leakHpAllowed) or (lastHpDropAt == 0) or ((now - lastHpDropAt) >= ((matchMaxWaves <= 35) and 8.0 or 18.0))
 
         -- W1..(effectiveChaosStartWave-1): Safe 2x Opener (skipped on Hard <=35W where effectiveChaosStartWave=1; W1-W11 on Extreme; AutoSkip ON, Chaos OFF)
         if wave < effectiveChaosStartWave then
             if (speedGear ~= 2 or not speedGearAutoSkip) and canAct("speedGear", 2.0) then
                 setSpeed2xMode(2, string.format("Gear 2 Safe 2x Opener (W%d/%d, HP:%d)", wave, effectiveChaosStartWave - 1, baseHp), true)
             end
-        -- Gear 3 (Locked 2x): Final Boss Wave (W100 Extreme / W34-W35 Hard) OR Emergency HP <= 18 (AutoSkip OFF!)
-        -- On Hard W34 (wave < matchMaxWaves), hold AutoSkip OFF while aliveMobs >= 25 so Chaos mob pack clears cleanly before W35 Kurourushi spawns!
+        -- Gear 3 (Locked 2x): Final Boss Wave (W100 Extreme / W35 Hard Kurourushi) OR Emergency HP <= 18 (AutoSkip OFF!)
+        -- Chaos(100) stays ON through W34 on Hard (and W99 on Extreme); hold AutoSkip OFF if pre-final boss wave has >= 25 alive mobs.
         elseif wave >= finalBossWave or baseHp <= CONFIG.Emergency2xHp then
             local wantBossSkip = (wave >= matchMaxWaves) or (wave >= finalBossWave and aliveMobs < 25 and baseHp > CONFIG.Emergency2xHp)
             if (speedGear ~= 3 or speedGearAutoSkip ~= wantBossSkip) and canAct("speedGear", 2.5) then
