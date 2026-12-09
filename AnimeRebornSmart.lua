@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v5.4
+    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v5.5
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -9,6 +9,7 @@
         -- getgenv().disable3d = true          -- Solid black screen + silent GC-flush pulse + Low-RAM visual stripper
         -- getgenv().lowRam = true             -- Enables AssetWarmupOff + ViewportFrame killer + Workspace visual stripper even with 3D ON
         -- getgenv().autoCodes = true          -- Auto-redeems active codes in Lobby (skips already redeemed via RedeemedCodes!)
+        -- getgenv().autoClaim = true          -- Auto-claims ready Quests, JJK Event Quest Board, Regular/Event Battlepass & Curses vs Sorcerers
         -- getgenv().codes = { "ExtraCode" }   -- Optional extra codes to auto-redeem in addition to built-in active list
         -- getgenv().autoSummonOnAbuse = true  -- Auto-escapes Match -> Lobby & opens JJK Banner (50x) + Capsules (50x) during ShinyChance Admin Abuse!
         -- getgenv().summonNow = false         -- Set true to immediately summon all Cursed Coins + JJK Capsules on all clones right now
@@ -16,7 +17,8 @@
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
-    v5.4 Hard (35W) 100%-WR + Speed Fix (Keeps ALL W1-W34 Speed Wins & Extreme 100W 100% Intact):
+    v5.5 Auto Claim All + Hard (35W) 100%-WR Speedrun (Keeps ALL Hard/Extreme Combat & Speedrun Logic 100% Intact):
+      - Auto Claim All (getgenv().autoClaim = true): Automatically claims completed Regular Quests, JJK Event Quest Board (before Event BP so EventXP levels up immediately), Regular & Event Battlepass, and Curses vs Sorcerers rewards — runs on Lobby join, right before JJK Auto-Summon (claims bonus Cursed Coins & Capsules before pulling!), and async after Match Victory.
       - W35 Hard Boss Targeting: ALL carries (tier >= 75 or HYBRID_UNITS) lock "Boss" on W35 Kurourushi (auto-falls back to First on death); W1-W34 stays 100% "First".
       - Hard Band 2 S-Chicane + 3.6-stud Anti-Acid-Barrage Spacing: Itadori #1->B0 / #2->B1 / #3+->B2, Hybrids #1->B2 / #2->B1 / #3+->B2, Nobara #1(0.18..0.44)/#2(0.46..0.68)/#3+(0.62..0.72), Ground AoE clearers stay B0/B1; preferFrontCov respects Band 2 mid-map scoring; 3.6-stud tooCloseSplash (-45) restored on Hard.
       - Hard Speedwagon Guaranteed L3 + Focus-Max L8 Upgrades: Speedwagon L0->L2 immediate & L2->L3 after Carry>=L2 with brief <=4500 Yen-hold through W14 (cap L3 < W16); W24+ HardCore lock excludes Ground fillers while Itadori/S-Tier/Hybrids unmaxed; Focus-Max (1 + lvl*0.14) scaling + core priority finishes L8 MAX carries first.
@@ -60,6 +62,7 @@ local CONFIG = {
     SoftSafety2xHp = tonumber(env.softSafety2xHp) or 70, -- Legacy ref (leak detection now uses real-time lastHpDropAt so old HP damage NEVER traps 2x!)
     Emergency2xHp = tonumber(env.emergency2xHp) or 18, -- Hard lock 2x Speed ONLY on Final Boss Wave OR true last-life HP <= 18!
     AutoCodes = (env.autoCodes ~= false and env.AutoCodes ~= false),
+    AutoClaim = (env.autoClaim ~= false and env.AutoClaim ~= false),
     AdminAbuseAlert = (env.adminAbuseAlert ~= false and env.AdminAbuseAlert ~= false),
     AutoSummonOnAbuse = (env.autoSummonOnAbuse ~= false and env.AutoSummonOnAbuse ~= false),
     SummonNow = (env.summonNow == true or env.SummonNow == true),
@@ -210,7 +213,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG " .. CONFIG.Difficulty .. " Auto v5.4",
+        username = "CG " .. CONFIG.Difficulty .. " Auto v5.5",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -532,7 +535,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v5.4 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v5.5 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }
         local abusePing = (type(ping) == "string" and ping ~= "") and ping or nil
@@ -566,7 +569,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v5.4 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v5.5 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 }
                 task.delay(0.1 + math.random() * 2.4, function()
@@ -757,6 +760,305 @@ local function autoRedeemCodes()
     end
     local claimed = math.max(0, afterCnt - beforeCnt)
     logLine(string.format("AutoCodes: done — claimed %d new codes (total redeemed: %d)", claimed, afterCnt))
+end
+
+-- ============================================================================
+-- 1D. AUTO CLAIM ALL REWARDS (QUESTS + JJK BOARD + BP + EVENT BP + CVS)
+-- ============================================================================
+local lastAutoClaimAt = 0
+local autoClaimRunning = false
+local matchBpUnsupported = false
+local matchBpUnchangedCount = 0
+
+local function invokeWithTimeout(rf, timeoutSec, ...)
+    if not (rf and rf:IsA("RemoteFunction")) then
+        return false, nil
+    end
+    local args = table.pack(...)
+    local done = false
+    local okCall = false
+    local resCall = nil
+    task.spawn(function()
+        local ok, res = pcall(function()
+            return rf:InvokeServer(table.unpack(args, 1, args.n))
+        end)
+        okCall = ok
+        resCall = res
+        done = true
+    end)
+    local deadline = os.clock() + (tonumber(timeoutSec) or 5.0)
+    while alive and (not done) and os.clock() < deadline do
+        task.wait(0.05)
+    end
+    if not done then
+        return false, nil
+    end
+    return okCall, resCall
+end
+
+local function autoClaimAllRewards(context)
+    if not CONFIG.AutoClaim then return end
+    if not alive then return end
+    local ctx = tostring(context or "lobby")
+    local now = os.clock()
+    if ctx == "match" and (now - lastAutoClaimAt) < 45.0 then
+        return
+    end
+    if autoClaimRunning then
+        return
+    end
+    autoClaimRunning = true
+    lastAutoClaimAt = now
+
+    local okMain, errMain = pcall(function()
+        local prof = getLocalProfile()
+        if (not prof) and ctx ~= "match" then
+            local profWaitEnd = os.clock() + 3.0
+            while alive and (not prof) and os.clock() < profWaitEnd do
+                task.wait(0.25)
+                prof = getLocalProfile()
+            end
+        end
+        if not prof then return end
+
+        local events = ReplicatedStorage:FindFirstChild("Events")
+        local libs = ReplicatedStorage:FindFirstChild("Libs")
+        local claimedQuests = 0
+        local claimedJjk = 0
+        local claimedBp = 0
+        local claimedEbp = 0
+        local claimedCvs = 0
+
+        -- Step A: Claim All Regular Quests (up to 3 passes so chained/milestone quests also claim)
+        pcall(function()
+            local questsRemote = events and events:FindFirstChild("Quests")
+            local regApi = safeRequire(libs and libs:FindFirstChild("RegistryAPI"))
+            local regQuests = type(regApi) == "table" and type(regApi.registry) == "table" and regApi.registry.Quests or nil
+            if questsRemote and questsRemote:IsA("RemoteFunction") and type(regQuests) == "table" then
+                for pass = 1, 3 do
+                    if not alive then break end
+                    local okQ, qField = pcall(function() return prof:GetField("Quests") end)
+                    local active = (okQ and type(qField) == "table" and type(qField.ActiveQuests) == "table") and qField.ActiveQuests or nil
+                    if not active then break end
+
+                    local ready = {}
+                    for qName, pts in pairs(active) do
+                        local qEntry = regQuests[qName]
+                        local cfg = type(qEntry) == "table" and qEntry.configuration or nil
+                        if type(cfg) == "table" then
+                            local needed = math.max(tonumber(cfg.PointsNeeded) or 1, 0)
+                            if (tonumber(pts) or 0) >= needed then
+                                table.insert(ready, qName)
+                            end
+                        end
+                    end
+                    if #ready == 0 then break end
+
+                    local passClaimed = 0
+                    for _, qName in ipairs(ready) do
+                        if not alive then break end
+                        local okInv, res = invokeWithTimeout(questsRemote, 5.0, "ClaimQuest", qName)
+                        if okInv and type(res) == "table" and res.Result == true then
+                            claimedQuests = claimedQuests + 1
+                            passClaimed = passClaimed + 1
+                        end
+                        task.wait(0.08)
+                    end
+                    if passClaimed == 0 then break end
+                    if pass < 3 then
+                        task.wait(0.35)
+                    end
+                end
+            end
+        end)
+
+        -- Step B: Claim All JJK Event Quest Board (runs BEFORE Event BP so newly earned EventXP levels Event BP!)
+        pcall(function()
+            local jjkBoardRemote = events and events:FindFirstChild("JJKQuestBoard")
+            local jjkQuestsMod = safeRequire(libs and libs:FindFirstChild("JJKQuests"))
+            if jjkBoardRemote and jjkBoardRemote:IsA("RemoteFunction") and type(jjkQuestsMod) == "table" and type(jjkQuestsMod.QUESTS) == "table" then
+                local okClk, day, week = pcall(jjkQuestsMod.clock)
+                local okQ, qField = pcall(function() return prof:GetField("Quests") end)
+                local rawBoard = (okQ and type(qField) == "table") and qField.JJKBoard or nil
+                local okNorm, board = false, nil
+                if okClk and type(jjkQuestsMod.normalize) == "function" then
+                    okNorm, board = pcall(jjkQuestsMod.normalize, rawBoard, day, week)
+                end
+                if okNorm and type(board) == "table" and type(jjkQuestsMod.progress) == "function" then
+                    local qList = {}
+                    if #jjkQuestsMod.QUESTS > 0 then
+                        for _, q in ipairs(jjkQuestsMod.QUESTS) do
+                            table.insert(qList, q)
+                        end
+                    else
+                        for _, q in pairs(jjkQuestsMod.QUESTS) do
+                            table.insert(qList, q)
+                        end
+                    end
+                    for _, q in ipairs(qList) do
+                        if not alive then break end
+                        if type(q) == "table" and q.id ~= nil then
+                            local okPr, prog = pcall(jjkQuestsMod.progress, q, board)
+                            if okPr and type(prog) == "table" and prog.ready == true then
+                                local okInv, res = invokeWithTimeout(jjkBoardRemote, 5.0, "Claim", q.id)
+                                if okInv and type(res) == "table" and res.Result == true then
+                                    claimedJjk = claimedJjk + 1
+                                end
+                                task.wait(0.08)
+                            end
+                        end
+                    end
+                end
+                if claimedJjk > 0 then
+                    task.wait(0.45)
+                end
+            end
+        end)
+
+        -- Step C & D: Claim All Regular Battlepass & Event Battlepass
+        pcall(function()
+            local uiComm = events and events:FindFirstChild("UiCommunication")
+            local regFolder = ReplicatedStorage:FindFirstChild("Registry")
+            local function countBpReady(fieldName, cfgName, checkSameName)
+                local okRaw, raw = pcall(function() return prof:GetField(fieldName) end)
+                if not (okRaw and type(raw) == "table") then return 0 end
+                local cfg = safeRequire(regFolder and regFolder:FindFirstChild(cfgName))
+                if checkSameName and type(cfg) == "table" and cfg.BattlepassName ~= nil and raw.BattlepassName ~= cfg.BattlepassName then
+                    return 0
+                end
+                local maxLv = (type(cfg) == "table" and type(cfg.LevelData) == "table" and #cfg.LevelData > 0) and #cfg.LevelData or 999
+                local lv = math.clamp(tonumber(raw.Level) or 0, 0, maxLv)
+                local freeR = math.max(0, lv - (tonumber(raw.ClaimedFree) or 0))
+                local premR = (raw.HasPremium == true) and math.max(0, lv - (tonumber(raw.ClaimedPremium) or 0)) or 0
+                return freeR + premR
+            end
+
+            if uiComm and uiComm:IsA("RemoteEvent") and (ctx ~= "match" or not matchBpUnsupported) then
+                local bpReady = countBpReady("BattlepassData", "BattlePassData", false)
+                if bpReady > 0 then
+                    pcall(function() uiComm:FireServer("Battlepass/ClaimRewards") end)
+                    claimedBp = bpReady
+                    task.wait(0.25)
+                end
+                local ebpReady = countBpReady("EventBattlepassData", "EventBattlePassData", true)
+                if ebpReady > 0 then
+                    pcall(function() uiComm:FireServer("Battlepass/ClaimEventRewards") end)
+                    claimedEbp = ebpReady
+                    task.wait(0.25)
+                end
+                if ctx == "match" and (bpReady > 0 or ebpReady > 0) then
+                    task.wait(0.8)
+                    local bpAfter = countBpReady("BattlepassData", "BattlePassData", false)
+                    local ebpAfter = countBpReady("EventBattlepassData", "EventBattlePassData", true)
+                    local decreased = (bpReady > 0 and bpAfter < bpReady) or (ebpReady > 0 and ebpAfter < ebpReady)
+                    if decreased then
+                        matchBpUnchangedCount = 0
+                        claimedBp = math.max(0, bpReady - bpAfter)
+                        claimedEbp = math.max(0, ebpReady - ebpAfter)
+                    else
+                        matchBpUnchangedCount = matchBpUnchangedCount + 1
+                        claimedBp = 0
+                        claimedEbp = 0
+                        if matchBpUnchangedCount >= 2 then
+                            matchBpUnsupported = true
+                        end
+                    end
+                end
+            end
+        end)
+
+        -- Step E: Bonus — Claim All Curses vs Sorcerers Event Rewards (Lobby only)
+        if ctx ~= "match" then
+            pcall(function()
+                local cvsFolder = ReplicatedStorage:FindFirstChild("CursesVsSorcerers")
+                local cvsRemotes = cvsFolder and cvsFolder:FindFirstChild("Remotes")
+                local cvsReq = cvsRemotes and cvsRemotes:FindFirstChild("Request")
+                local cvsCfg = safeRequire(cvsFolder and cvsFolder:FindFirstChild("Config"))
+                local cvsLogic = safeRequire(cvsFolder and cvsFolder:FindFirstChild("Logic"))
+                if cvsReq and cvsReq:IsA("RemoteFunction") and type(cvsCfg) == "table" and type(cvsLogic) == "table" then
+                    local okSnap, snap = invokeWithTimeout(cvsReq, 5.0, "snapshot")
+                    if okSnap and type(snap) == "table" then
+                        local snapData = (type(snap.snapshot) == "table" and snap.snapshot)
+                            or (type(snap.data) == "table" and snap.data)
+                            or snap
+                        local team = snapData.team or snapData.myTeam or snap.team or snap.myTeam
+                        local totals = (type(snapData.totals) == "table" and snapData.totals)
+                            or (type(snap.totals) == "table" and snap.totals)
+                            or nil
+                        local teamTotal = (type(totals) == "table" and team ~= nil and tonumber(totals[team])) or 0
+                        local myPoints = tonumber(snapData.points or snapData.myPoints or snap.points or snap.myPoints) or 0
+                        local claimedTbl = (type(snapData.claimed) == "table" and snapData.claimed)
+                            or (type(snap.claimed) == "table" and snap.claimed)
+                            or {}
+                        local phase = snapData.phase or snap.phase or "scoring"
+
+                        local claimableCount = 0
+                        if type(cvsLogic.claimableKeys) == "function" then
+                            local okKeys, keys = pcall(cvsLogic.claimableKeys, cvsCfg, teamTotal, myPoints, claimedTbl, phase)
+                            if okKeys and type(keys) == "table" then
+                                for _ in pairs(keys) do
+                                    claimableCount = claimableCount + 1
+                                end
+                            end
+                        end
+
+                        if claimableCount > 0 or phase == "claims" then
+                            local okClaim, res = invokeWithTimeout(cvsReq, 5.0, "claim", "all")
+                            if okClaim and type(res) == "table" and (res.ok == true or res.Result == true) then
+                                local resClaimed = (type(res.claimed) == "table" and res.claimed)
+                                    or (type(res.snapshot) == "table" and type(res.snapshot.claimed) == "table" and res.snapshot.claimed)
+                                    or nil
+                                if tonumber(res.claimedCount) then
+                                    claimedCvs = tonumber(res.claimedCount)
+                                elseif tonumber(res.count) then
+                                    claimedCvs = tonumber(res.count)
+                                elseif type(res.newlyClaimed) == "table" then
+                                    for _ in pairs(res.newlyClaimed) do claimedCvs = claimedCvs + 1 end
+                                elseif type(res.claimedKeys) == "table" then
+                                    for _ in pairs(res.claimedKeys) do claimedCvs = claimedCvs + 1 end
+                                elseif resClaimed then
+                                    local oldSet = {}
+                                    for k, v in pairs(claimedTbl) do
+                                        if type(k) == "number" and type(v) == "string" then
+                                            oldSet[v] = true
+                                        elseif v then
+                                            oldSet[k] = true
+                                        end
+                                    end
+                                    for k, v in pairs(resClaimed) do
+                                        if type(k) == "number" and type(v) == "string" then
+                                            if not oldSet[v] then claimedCvs = claimedCvs + 1 end
+                                        elseif v and not oldSet[k] then
+                                            claimedCvs = claimedCvs + 1
+                                        end
+                                    end
+                                elseif type(res.rewards) == "table" then
+                                    for _ in pairs(res.rewards) do claimedCvs = claimedCvs + 1 end
+                                elseif claimableCount > 0 then
+                                    claimedCvs = claimableCount
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+
+        local parts = {}
+        if claimedQuests > 0 then table.insert(parts, "Quests=" .. tostring(claimedQuests)) end
+        if claimedJjk > 0 then table.insert(parts, "JJKBoard=" .. tostring(claimedJjk)) end
+        if claimedBp > 0 then table.insert(parts, "BP=" .. tostring(claimedBp)) end
+        if claimedEbp > 0 then table.insert(parts, "EventBP=" .. tostring(claimedEbp)) end
+        if claimedCvs > 0 then table.insert(parts, "CvS=" .. tostring(claimedCvs)) end
+        if #parts > 0 then
+            logLine(string.format("AutoClaim [%s]: %s", ctx, table.concat(parts, ", ")))
+        end
+    end)
+
+    autoClaimRunning = false
+    if not okMain then
+        logLine("AutoClaim [" .. ctx .. "] error: " .. tostring(errMain))
+    end
 end
 
 -- Anti-AFK + In-Game AFK Teleport Killer (kills BOTH Match 14-min AutoPlay.Idle rejoin AND Lobby 18-min IdleProcessor AFK Chamber teleport!)
@@ -1297,7 +1599,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.4 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.5 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1457,6 +1759,11 @@ local JJK_UNIT_RARITIES = {
 local function runJjkAutoSummon(reason)
     local prof = getLocalProfile()
     if not prof then return end
+
+    if CONFIG.AutoClaim then
+        pcall(autoClaimAllRewards, "before-summon")
+        task.wait(0.4)
+    end
 
     local events = ReplicatedStorage:FindFirstChild("Events") or ReplicatedStorage:WaitForChild("Events", 10)
     local sumFolder = events and (events:FindFirstChild("Summoning") or events:WaitForChild("Summoning", 10))
@@ -1661,7 +1968,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.4 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.5 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1674,7 +1981,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.4 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.5 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1687,7 +1994,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.4 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.5 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1764,7 +2071,7 @@ local function runJjkAutoSummon(reason)
                                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(coins), capsules), inline = true },
                                 { name = "Mode", value = tostring(reason), inline = true },
                             },
-                            footer = { text = "CG Extreme Auto v5.4 · Auto-Summon JJK" },
+                            footer = { text = "CG Extreme Auto v5.5 · Auto-Summon JJK" },
                             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                         })
                     end
@@ -1917,7 +2224,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v5.4 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v5.5 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -1932,6 +2239,7 @@ local function runLobby()
     task.wait(2.0)
     applyGameSettings(false)
     pcall(autoRedeemCodes)
+    pcall(autoClaimAllRewards, "lobby")
     task.wait(0.6)
 
     local cgFolder = ReplicatedStorage:WaitForChild("CullingGames", 20)
@@ -2670,7 +2978,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = (snapMaxW <= 35 and "CG Hard Auto v5.4" or "CG Extreme Auto v5.4") .. string.format(" · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
+                    footer = { text = (snapMaxW <= 35 and "CG Hard Auto v5.5" or "CG Extreme Auto v5.5") .. string.format(" · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 if runNumber ~= myRun then return end
@@ -2695,6 +3003,11 @@ local function runMatch()
                         if alive and CONFIG.Enabled and runNumber == myRun then
                             logLine("Webhook delivered -> voting GameFinish Restart")
                             pcall(function() voteEvent:FireServer("GameFinish", "Restart") end)
+                            if won == true then
+                                task.spawn(function()
+                                    pcall(autoClaimAllRewards, "match")
+                                end)
+                            end
                         end
                     end
                 end
