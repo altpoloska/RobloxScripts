@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v4.7
+    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v4.8
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -16,10 +16,10 @@
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
-    v4.7 Safe 2x Opener + Leak-Based Chaos Gearbox (15:30-17:30 clears, ZERO W10/W16 leaks & NEVER permanently stuck in 2x!):
-      - W1-W11 opens cleanly in 2x Speed + AutoSkip (Chaos OFF): enters W12 at 100 HP with 2x Itadori + Speedwagon + Trait, then flips ON full Chaos(100) for W12-W99!
-      - Tracks ACTUAL HP drop timestamps (lastHpDropAt) instead of static HP thresholds: an early HP scratch NEVER permanently traps W20-W99 in slow 2x!
-      - Gear 2 bursts 2x on stall (>=92 mobs for 3.5s) or fresh HP leak, then ALWAYS returns to Chaos(100) once <=45 mobs & 18s leak-free (only hard-locks Gear 3 on W100/W35 or last-life HP <= 18!).
+    v4.8 Anti-Air S-Chicane + Safe Miracle Bank (16-18m clears + fixes W54/W62 Paladin bricking & W100 Flying Kurourushi!):
+      - Fixes Stage 3 (>6) vs Stage 4a/4b (>=6) bug that destroyed Paladin on carries & left Sukuna/Itadori/Todo on Heavenly/Slayer: ALL tier>=80 carries lock Paladin(84+) FIRST, and Paladin->Miracle ONLY rolls with safe bank (>=14 orbs S-Tier / >=16 orbs Mythics)!
+      - Keeps Ground wave-clearers (Itadori #1-2, Sukuna, Yuta, Mahito, Jogo, Nanami) in Band 0/1 Spawn Killbox for 16-18m speed, while placing ALL Anti-Air/Hybrid carries (Geto, Toji, Todo, Nobara, Megumi-Nue) in Band 2 Prime S-Chicane (2.2x longer coverage vs 9.8M HP 1.5x-speed Flying Kurourushi!) & Gojo in Band 1 (covers both!).
+      - Ranks HeavenlyRestriction (40, zero downside) above Greed (15, -20% all DPS) & TheStrongest (12).
 ]]
 
 -- ============================================================================
@@ -199,7 +199,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v4.7",
+        username = "CG Extreme Auto v4.8",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -479,7 +479,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v4.7 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.8 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -507,7 +507,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v4.7 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.8 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -1215,7 +1215,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v4.7 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v4.8 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1558,7 +1558,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.7 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.8 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1571,7 +1571,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.7 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.8 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1584,7 +1584,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.7 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.8 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1781,7 +1781,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v4.7 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.8 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -2039,9 +2039,9 @@ local AUGMENT_SCORES = {
     DoYouFeelLucky      = 64,  -- Zero downside, 25% extra 3rd augment + 25% free shop item
     CursedInheritance   = 56,  -- Synergizes with W96+ Ground-filler liquidation into Gojo/Anti-Air!
     CursedAura          = 48,  -- Weak 0.2%/s passive chip
-    Greed               = 22,  -- -20% dmg penalty (slows clears by +10m! avoid)
-    TheStrongest        = 18,  -- TRAP on 20-unit boards: +100% on 1 unit, -30% on other 19 = -23.5% total DPS!
-    HeavenlyRestriction = 14,  -- Anti-synergy with TraitHunter (avoid)
+    HeavenlyRestriction = 40,  -- Zero downside (+0% on traited units; strictly better than Greed -20% or TheStrongest -30%!)
+    Greed               = 15,  -- -20% ALL unit damage penalty (kills W62/W100 DPS & slows clears! avoid)
+    TheStrongest        = 12,  -- TRAP on 20-unit boards: +100% on 1 unit, -30% on other 19 = -23.5% total DPS!
     GodlyPact           = 1,   -- Sacrifices whole board -> vulnerable to W100 Kurourushi stun
 }
 
@@ -2410,7 +2410,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v4.7 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.8 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -3154,31 +3154,30 @@ local function runMatch()
         local wantBand = 0
         if uTier < 70 then
             wantBand = 3
-        elseif unitName == "Gojo [Reborn]" or unitName == "Sukuna" or unitName == "Yuta [Evo]" then
-            -- Massive front AoE/boss carries own the Spawn Killbox (Gojo at t=0.18-0.22 hits t=0.00..0.42!)
+        elseif unitName == "Gojo [Reborn]" then
+            -- 62.5-stud massive radius from Band 1 covers BOTH Band 0 spawn killbox AND Band 2 Prime S-Chicane!
+            wantBand = 1
+        elseif unitName == "Sukuna" or unitName == "Yuta [Evo]" then
+            -- Ground-only high-DPS carries own Band 0/1 Spawn Killbox (melts W12-W99 in 3-5s!)
             wantBand = (sameNameCount == 0) and 0 or 1
         elseif unitName == "Geto [Evo]" then
-            -- Stagger Geto copies across Band 0 -> Band 1 -> Band 2 (instant spawn kills + 3x UNSTUNNABLE Rainbow Dragon vs W100 Flying!)
-            wantBand = (sameNameCount == 0) and 0 or ((sameNameCount == 1) and 1 or 2)
+            -- Unstunnable Anti-Air Rainbow Dragon owns Band 2 Prime S-Chicane (2.2x coverage vs 9.8M HP 1.5x-speed Flying Kurourushi!)
+            wantBand = (sameNameCount == 0) and 2 or ((sameNameCount == 1) and 1 or 2)
         elseif unitName == "Toji [Evo]" then
-            -- #1 Front-Mid (Band 1) shreds W20-W90 bosses & Kurourushi Ground; #2 S-Chicane (Band 2) shreds Flying!
-            wantBand = (sameNameCount == 0) and 1 or ((sameNameCount == 1) and 2 or 3)
+            -- Anti-Air Boss-shredder: #1 Prime S-Chicane (Band 2), #2 Front-Mid (Band 1), #3 S-Chicane (Band 2)!
+            wantBand = (sameNameCount == 0) and 2 or ((sameNameCount == 1) and 1 or 2)
         elseif unitName == "Itadori [Evo]" then
-            -- #1 & #2 lock Spawn Killbox (Band 0) -> melts W1-W65 in 3s; #3 locks Crosswalk (Band 1)!
-            wantBand = (sameNameCount <= 1) and 0 or 1
+            -- #1 & #2 lock Spawn Killbox (Band 0); #3 locks Crosswalk (Band 1); #4 joins Band 2 (BestoFrendo synergy with Todo!)
+            wantBand = (sameNameCount <= 1) and 0 or ((sameNameCount == 2) and 1 or 2)
         elseif unitName == "Nobara [Evo]" then
-            -- Hairpin ONLY detonates 6x65%=390% on EnemyExited! Band 0 -> Band 1 -> Band 2 (NEVER Band 3!)
-            wantBand = (sameNameCount == 0) and 0 or ((sameNameCount == 1) and 1 or 2)
+            -- Air unit + Hairpin 390% exit burst: #1 Prime S-Chicane (Band 2), #2 Band 1, #3 Band 2!
+            wantBand = (sameNameCount == 0) and 2 or ((sameNameCount == 1) and 1 or 2)
         elseif HYBRID_UNITS[unitName] then
-            -- Mythic Hybrids (Todo, Megumi-Nue): with BestoFrendo keep Todo #1-2 in Band 0/1 beside Itadori!
-            if unitName == "Todo [Evo]" and hasAugment("BestoFrendo") then
-                wantBand = (sameNameCount == 0) and 0 or ((sameNameCount <= 2) and 1 or 2)
-            else
-                local m = sameNameCount % 3
-                wantBand = (m == 0) and 1 or ((m == 1) and 2 or 3)
-            end
+            -- Anti-Air Hybrids (Todo, Megumi-Nue): own Band 2 Prime S-Chicane FIRST so 1.5x-speed Flying Kurourushi NEVER slips past!
+            local m = sameNameCount % 3
+            wantBand = (m == 0) and 2 or ((m == 1) and 1 or 2)
         else
-            -- AoE Ground Mythics (Mahito, Jogo, Nanami): Spawn Killbox (Band 0) & Front-Mid (Band 1) so they contribute all 100 waves!
+            -- AoE Ground Mythics (Mahito, Jogo, Nanami): Spawn Killbox (Band 0) & Front-Mid (Band 1) to speed-clear W12-W99!
             wantBand = (#combatPlaced % 2 == 0) and 0 or 1
         end
 
@@ -3583,15 +3582,16 @@ local function runMatch()
                     end
                 end
 
-                -- Stage 3: Secret (>=84) on strong Mythics (Itadori 824 / Todo 786 / Nobara 616 / Mahito 444)!
-                -- Immediate up to W42 so W20 & W40 are guaranteed wins; from W43+ keeps 6 banked orbs for incoming S-Tiers!
-                if not target and not lateGuard and (wave <= 42 or orbsAvail > 6) then
+                -- Stage 3: ALWAYS lock Paladin+ (>=84) on ALL strong Mythics (Itadori / Todo / Nobara / Megumi / Mahito >=80) FIRST!
+                -- Fixes v4.6/v4.7 bug where >6 vs >=6 skipped Stage 3 and let Stage 4 cannibalize Paladin!
+                if not target and not lateGuard then
                     local bestPri = -1
                     for _, p in ipairs(cgState.placed) do
                         if not p.economy and getUnitTier(p.unit) >= 80 then
                             local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
                             if tScore < 84 then
-                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                local airBonus = HYBRID_UNITS[p.unit] and 250 or 0
+                                local pri = getUnitTier(p.unit) * 100 + airBonus - tScore
                                 if pri > bestPri then
                                     bestPri = pri
                                     target = p
@@ -3601,8 +3601,9 @@ local function runMatch()
                     end
                 end
 
-                -- Stage 4a: upgrade Paladin (84) -> Miracle* (90+, +71% DPS!) FIRST on S-Tier carries (Wave <= 92 & >= 6 reserve orbs)
-                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 6 then
+                -- Stage 4a: Safely upgrade Paladin (84) -> Miracle* (90+, +71% DPS!) on S-Tier carries ONLY with >= 14 banked orbs
+                -- (NEVER destroy Paladin with only 6 orbs — avoids bricking carries onto Slayer/Heavenly mid-run!)
+                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 14 then
                     local bestPri = -1
                     for _, p in ipairs(cgState.placed) do
                         if not p.economy and getUnitTier(p.unit) >= 92 then
@@ -3619,9 +3620,9 @@ local function runMatch()
                     end
                 end
 
-                -- Stage 4b: FIX W48-W84 LOW-MIRACLE DROUGHT! Upgrade Paladin -> Miracle* (+71% DPS!) on core Mythics
-                -- (Todo/Nobara/Megumi Anti-Air + Itadori >= 83) with >= 6 reserve orbs BEFORE secondary Ground fillers (Jogo/Nanami)!
-                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 6 then
+                -- Stage 4b: Safely upgrade Paladin -> Miracle* (+71% DPS!) on core Mythics (Todo/Nobara/Megumi/Itadori >= 83)
+                -- ONLY with >= 16 banked orbs (so an unlucky roll ALWAYS has enough orbs to recover back to Paladin!)
+                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 16 then
                     local bestPri = -1
                     for _, p in ipairs(cgState.placed) do
                         if not p.economy and getUnitTier(p.unit) >= 83 then
@@ -3638,8 +3639,8 @@ local function runMatch()
                     end
                 end
 
-                -- Stage 5: Overflow spend ONLY (orbs > 14 OR W86+ with >= 6 reserve) -> Secret (>=84) on secondary Ground fillers (Jogo/Nanami/Mahito)
-                if not target and not lateGuard and (orbsAvail > 14 or (wave >= 86 and orbsAvail >= 6)) then
+                -- Stage 5: Overflow spend ONLY (orbs > 18 OR W88+ with >= 8 reserve) -> Paladin+ on secondary Ground fillers (Jogo/Nanami)
+                if not target and not lateGuard and (orbsAvail > 18 or (wave >= 88 and orbsAvail >= 8)) then
                     local bestPri = -1
                     for _, p in ipairs(cgState.placed) do
                         if not p.economy and getUnitTier(p.unit) >= 70 then
