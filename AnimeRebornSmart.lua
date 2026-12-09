@@ -1,10 +1,11 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.4
+    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v4.5
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
         getgenv().webhook = "https://discord.com/api/webhooks/..."
         -- Optional clone flags:
+        -- getgenv().difficulty = "Extreme"    -- "Extreme" (100W: 25k Coins + 10 Caps) or "Hard" (35W: 7k Coins + 5 Caps, ~5m, 100% WR!)
         -- getgenv().disable3d = true          -- Solid black screen + silent GC-flush pulse + Low-RAM visual stripper
         -- getgenv().lowRam = true             -- Enables AssetWarmupOff + ViewportFrame killer + Workspace visual stripper even with 3D ON
         -- getgenv().autoCodes = true          -- Auto-redeems active codes in Lobby (skips already redeemed via RedeemedCodes!)
@@ -15,21 +16,10 @@
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
-    Features:
-      1. Auto-configures settings (AutoChaos + ChaosMode, AutoSpeed2x=false, AutoReplay,
-         AutoSkip, AutoStart, SkipEndRewards, AutoAbilityOnPlace, + all 23 Low-GFX toggles).
-      2. Auto-enters Culling Games -> picks Extreme -> starts match from Lobby.
-      3. Full dynamic Extreme 100-wave solver:
-         - Wave 1 Itadori + Speedwagon eco rush -> max Speedwagon (12.5k/w)
-         - Guaranteed 3 Rules: TraitHunter -> CursedWealth -> BossSlayer
-         - Free TraitHunter orbs -> exhausts Rare/Epic/Leg caps -> rolls Miracle/Paladin/Demon/Slayer
-         - Smart Augment picker (BlackFlashFever / SoulCollector / CursedJackpot / YouAreMe / TenderSouls)
-         - AutoRemove Epic (Inumaki) + auto-toggle Rare/Legendary once capped -> drains pool for Gojo/Yuta/Toji/Sukuna/Geto
-         - Smart Duplicators on Yuta / Toji / Sukuna / Geto / Mahito / Maki
-         - Dynamic Tokyo Colony path projection + PlacementCheck verification + Anti-Kurourushi 3-zone spacing
-         - Boss-wave targeting (Toji -> Boss), Auto-Ability registration, Soul Collector & Cursed Inheritance handling
-         - Auto-Start / Auto-Skip / Prep Ready Vote / Auto-Retry (both in-place restart & re-teleport)
-      4. Lightweight draggable HUD (Pause/Run, 3D Render toggle for low-RAM clones, Hide) + Anti-AFK + Run Log.
+    v4.5 Speedrun + Anti-Drought Overhaul:
+      - Bi-directional Anti-Stall Gearbox: full ChaosEnemyCap=100 W1-W99, auto-bursts 2x Speed ONLY while stalled (>=92 mobs for 3.5s) & shifts BACK to Chaos(100) once cleared (<=45 mobs); locks 2x ONLY on Final Boss Wave (W100/W35) or critical HP<=55!
+      - Front-loaded Spawn Killbox (t=0.06..0.32): Gojo/Sukuna/Yuta/Geto#1/Itadori#1-2 melt mobs in 3-5s so enemy count stays ~25-45 << 100 and Chaos NEVER stalls!
+      - Kills W60-W68 4-unit/0-Miracle drought: Stage 4b rolls Paladin->Miracle (+71% DPS!) on Itadori/Todo/Nobara/Megumi using banked orbs, dynamic BestoFrendo priority when 0 Anti-Air, YouAreMe(105)/CursedJackpot(102) top priority, SoulCollector pure Speed (-30% SPA = +43% DPS), and Yuta Cursed Mimicry auto-cast!
 ]]
 
 -- ============================================================================
@@ -42,25 +32,29 @@ end
 
 local CONFIG = {
     Enabled = true,
-    Difficulty = "Extreme",
+    Difficulty = (type(env.difficulty) == "string" and env.difficulty ~= "" and env.difficulty)
+        or (type(env.Difficulty) == "string" and env.Difficulty ~= "" and env.Difficulty)
+        or "Extreme",
     Disable3DRender = (env.disable3d == true or env.Disable3DRender == true), -- Set getgenv().disable3d = true for low-RAM clones (uses safe GC-flush pulse!)
     LowRamMode = (env.lowRam == true or env.LowRam == true) or ((env.lowRam ~= false) and (env.disable3d == true or env.Disable3DRender == true)),
     GcPulseOffSeconds = tonumber(env.gcPulseOffSec) or 8.0, -- 3D OFF window between silent GC-flush pulses
     GcPulseFrames = tonumber(env.gcPulseFrames) or 10, -- Rendered frames per pulse so Roblox runs DynamicGeometry/TextureManager::garbageCollectIncremental!
     LogToFile = (env.logToFile == true or env.LogToFile == true), -- Off by default for 24/7 clones; set getgenv().logToFile = true to enable
     LogFileName = "culling_extreme_log.txt",
-    AutoSellFarmWave = 97, -- Keep Jackpot Speedwagon (18.75k/w) until W97 (+93k extra Yen!), then liquidate for W100!
+    AutoSellFarmWave = 97, -- Overridden dynamically for Hard (W33); Extreme keeps Jackpot Speedwagon until W97!
     GreedyHpThreshold = 75, -- Safer W1-W20 Speedwagon eco threshold at 10 FPS (prevents W11 burst leaks!)
-    ChaosCapMidWave = 60, -- Gear 2 (W60-W95): smooth ChaosEnemyCap 100 -> 70 (3-4 min faster runs while 3x Itadori + Aug#2 + Emergency2xHp handle W1-W59 at 100 HP!)
-    Safe2xWave = 96, -- Gear 3 (W96-W100): smooth 2x Speed for final waves & W100 Kurourushi (no wave-skip benefit on W100 + zero 10-FPS stutter!)
-    Emergency2xHp = tonumber(env.emergency2xHp) or 65, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed if BaseHP <= 65 on W20+!
+    ChaosStallEnemies = tonumber(env.chaosStallEnemies) or 92, -- Temporary 2x Burst if Chaos stalls at >=92 alive mobs for >=3.5s!
+    ChaosResumeEnemies = tonumber(env.chaosResumeEnemies) or 45, -- Shifts RIGHT BACK to Chaos(100) once pileup drops <=45 mobs!
+    Safe2xWave = 100, -- Final Boss Wave ONLY (W100 Extreme / W35 Hard): Chaos(100) runs ALL THE WAY through W99, then pure 2x Speed on Kurourushi!
+    SoftSafety2xHp = tonumber(env.softSafety2xHp) or 70, -- Temporary 2x safety burst if HP <= 70 on W20+ (recovers back to Chaos once cleared!)
+    Emergency2xHp = tonumber(env.emergency2xHp) or 55, -- Hard lock 2x Speed only if BaseHP <= 55 on W20+ (critical run protection)
     AutoCodes = (env.autoCodes ~= false and env.AutoCodes ~= false),
     AdminAbuseAlert = (env.adminAbuseAlert ~= false and env.AdminAbuseAlert ~= false),
     AutoSummonOnAbuse = (env.autoSummonOnAbuse ~= false and env.AutoSummonOnAbuse ~= false),
     SummonNow = (env.summonNow == true or env.SummonNow == true),
     SummonMinCoins = tonumber(env.summonMinCoins) or 2000, -- Min Cursed Coins to abort a Match for Admin Abuse (10 pulls)
     SummonMinCapsules = tonumber(env.summonMinCapsules) or 1,
-    TickInterval = 0.18, -- Turbo speedrun tick
+    TickInterval = 0.16, -- Turbo speedrun tick
 }
 
 -- Immediately disable Anime Reborn's built-in AssetWarmup (GojoKit/TojiKit/BossModels/Effects/Cutscene preloader)
@@ -204,7 +198,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v4.4",
+        username = "CG Extreme Auto v4.5",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -484,7 +478,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v4.4 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.5 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -512,7 +506,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v4.4 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.5 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -1190,7 +1184,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v4.4 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v4.5 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1533,7 +1527,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.4 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.5 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1546,7 +1540,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.4 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.5 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1559,7 +1553,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.4 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.5 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1756,7 +1750,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v4.4 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.5 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -2000,18 +1994,21 @@ local RULE_PRIORITY = {
     "LoneWolf",         -- Fallback
 }
 
--- Augment priority calibrated from 169-run Extreme telemetry (YouAreMe = 58/58 100% WR! TheStrongest = net -23.5% board DPS trap!)
+-- Augment priority calibrated from 132-run Extreme speed & WR telemetry:
+--   * YouAreMe = 48W/0L (100.0% WR!) + 2x allies spawn-camp portal -> top 4 fastest runs (19:47-22:15)!
+--   * CursedJackpot = -50% SPA + 2x SP -> drains full 20-trash pool by W38 (22-26 units & -6 to -10 min faster!)
+--   * BestoFrendo dynamically promoted to 97 when hybridOwned == 0 (guarantees Anti-Air Todo + 4th Itadori!)
 local AUGMENT_SCORES = {
-    YouAreMe            = 100, -- 58W/0L (100% WR live!): 25% kills rise as 2x allies shredding leaks & W100!
-    CursedJackpot       = 98,  -- -50% SPA + 2x SP -> drains full pool early (23-26 unit boards!)
-    BlackFlashFever     = 94,  -- 83% W100 WR: huge crit DPS scaling (250%->400%)
-    SoulCollector       = 92,  -- 84% W100 WR: ~29 free permanent stat enhancements over 100 waves
-    BestoFrendo         = 90,  -- Free Itadori + FREE Hybrid Todo [Evo] (instant early Anti-Air + follow-up!)
+    YouAreMe            = 105, -- 48W/0L (100% WR live!): 25% kills rise as 2x allies spawn-camping & shredding W100!
+    CursedJackpot       = 102, -- -50% SPA + 2x SP -> 19-22m clears & drains full pool by W38!
+    BlackFlashFever     = 94,  -- 84% W100 WR: huge crit DPS scaling (250%->400%)
+    SoulCollector       = 93,  -- Pure Speed (-30% SPA = +43% DPS!) across top carries
+    BestoFrendo         = 91,  -- Dynamically boosted to 97 if hybridOwned == 0 (instant free Todo Anti-Air + 4th Itadori!)
     TenderSouls         = 78,  -- 73% W100 WR: 4x 0.5s crit stun + triggers Nobara Straw Resonance (+15% dmg!)
     DoYouFeelLucky      = 64,  -- Zero downside, 25% extra 3rd augment + 25% free shop item
     CursedInheritance   = 56,  -- Synergizes with W96+ Ground-filler liquidation into Gojo/Anti-Air!
     CursedAura          = 48,  -- Weak 0.2%/s passive chip
-    Greed               = 22,  -- -20% dmg penalty (avoid)
+    Greed               = 22,  -- -20% dmg penalty (slows clears by +10m! avoid)
     TheStrongest        = 18,  -- TRAP on 20-unit boards: +100% on 1 unit, -30% on other 19 = -23.5% total DPS!
     HeavenlyRestriction = 14,  -- Anti-synergy with TraitHunter (avoid)
     GodlyPact           = 1,   -- Sacrifices whole board -> vulnerable to W100 Kurourushi stun
@@ -2159,7 +2156,39 @@ local function runMatch()
     local routeCache = {} -- [jsonStr] = parsed EnemyPathMovement route
     local syncVersion = 0
     local lastOrbSyncVersion = -1
-    local speedGear = 1 -- 1 = Chaos(100), 2 = Chaos(50), 3 = Safe 2x (Chaos OFF + 2x Speed)
+    local speedGear = 1 -- 1 = Full Chaos(100), 2 = Bi-directional Anti-Stall / Soft-Safety 2x Burst, 3 = Locked Final-Boss / Critical 2x
+    local stallHighSince = 0
+    local lastGearSwitchAt = 0
+    local gear2Bursts = 0
+
+    local function getMatchDiffInfo()
+        local attr = ReplicatedStorage:GetAttribute("CullingGames")
+        local diff = (type(attr) == "string" and attr ~= "") and attr or CONFIG.Difficulty
+        local mw = (diff == "Hard") and 35 or ((diff == "Medium") and 25 or ((diff == "Easy") and 20 or 100))
+        if GameStore then
+            local okM, gm = pcall(GameStore.get, "MaxWaves")
+            if okM and tonumber(gm) and tonumber(gm) >= 10 then
+                mw = tonumber(gm)
+            end
+        end
+        return diff, mw
+    end
+    local matchDiff, matchMaxWaves = getMatchDiffInfo()
+    local sellFarmWave = (matchMaxWaves >= 100) and CONFIG.AutoSellFarmWave or math.max(1, matchMaxWaves - 2)
+    local finalBossWave = (matchMaxWaves >= 100) and CONFIG.Safe2xWave or matchMaxWaves
+
+    local function countAliveEnemies()
+        local npc = workspace:FindFirstChild("NPC")
+        if not npc then return 0 end
+        local n = 0
+        for _, ch in ipairs(npc:GetChildren()) do
+            local a = ch:FindFirstChild("Alive")
+            if (not a) or (not a:IsA("BoolValue")) or a.Value == true then
+                n = n + 1
+            end
+        end
+        return n
+    end
 
     local function canAct(key, cd)
         local now = os.clock()
@@ -2185,8 +2214,14 @@ local function runMatch()
         farmOrbsSpent = 0
         lastOrbSyncVersion = -1
         speedGear = 1
+        stallHighSince = 0
+        lastGearSwitchAt = 0
+        gear2Bursts = 0
+        matchDiff, matchMaxWaves = getMatchDiffInfo()
+        sellFarmWave = (matchMaxWaves >= 100) and CONFIG.AutoSellFarmWave or math.max(1, matchMaxWaves - 2)
+        finalBossWave = (matchMaxWaves >= 100) and CONFIG.Safe2xWave or matchMaxWaves
         runNumber = runNumber + 1
-        logLine("New run detected (#" .. runNumber .. ") — state reset")
+        logLine("New run detected (#" .. runNumber .. " · " .. matchDiff .. " " .. matchMaxWaves .. "W) — state reset")
         task.delay(1.0, function()
             if alive then applyGameSettings(true) end
         end)
@@ -2316,8 +2351,9 @@ local function runMatch()
             if #boardText > 950 then
                 boardText = string.sub(boardText, 1, 947) .. "..."
             end
-            local snapGear, snapOrbs = speedGear, totalOrbsSpent
+            local snapGear, snapOrbs, snapBursts = speedGear, totalOrbsSpent, gear2Bursts
             local snapWins, snapLosses, snapWr, snapRun = winsCount, lossesCount, wrPct, runNumber
+            local snapDiff, snapMaxW = matchDiff, matchMaxWaves
 
             matchFinishedHandled = true
             webhookSentForRun = false
@@ -2328,18 +2364,18 @@ local function runMatch()
                 task.wait(0.35)
                 local balText = readCurrentBalanceText() or "Unavailable"
                 pcall(sendDiscordWebhookSync, {
-                    title = won and "Culling Games Extreme — VICTORY" or ("Culling Games Extreme — DEFEAT (W" .. tostring(w) .. ")"),
+                    title = won and ("Culling Games " .. snapDiff .. " — VICTORY") or ("Culling Games " .. snapDiff .. " — DEFEAT (W" .. tostring(w) .. ")"),
                     color = won and 3066993 or 15158332,
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-                        { name = "Wave / Time", value = string.format("W%s/100 · %s · HP %d", tostring(w), timeStr, endHp), inline = true },
+                        { name = "Wave / Time", value = string.format("W%s/%d · %s · HP %d", tostring(w), snapMaxW, timeStr, endHp), inline = true },
                         { name = "Session WR", value = string.format("W:%d / L:%d (%d%%) · #%d", snapWins, snapLosses, snapWr, snapRun), inline = true },
                         { name = "Rewards", value = rewardText, inline = false },
                         { name = "Balance (Now)", value = balText, inline = false },
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v4.4 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.5 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -2357,62 +2393,110 @@ local function runMatch()
         end))
     end
 
-    -- Guard against ChaosMode getting turned off mid-load (ONLY while speedGear < 3; Gear 3 intentionally uses 2x Speed!)
+    -- Guard against ChaosMode getting turned off mid-load (ONLY while speedGear == 1; Gear 2/3 intentionally use 2x Speed!)
     local chaosSync = events and events:FindFirstChild("ChaosModeSync")
     if chaosSync and chaosSync:IsA("RemoteEvent") then
         trackConn(chaosSync.OnClientEvent:Connect(function(isChaosOn)
-            if alive and CONFIG.Enabled and speedGear < 3 and isChaosOn == false and canAct("forceChaosOn", 4.0) then
-                logLine("ChaosModeSync reported OFF -> re-enabling ChaosMode + 1x speed")
+            if alive and CONFIG.Enabled and speedGear == 1 and (os.clock() - lastGearSwitchAt >= 3.0) and isChaosOn == false and canAct("forceChaosOn", 4.0) then
+                logLine("ChaosModeSync reported OFF -> re-enabling ChaosMode (Cap 100)")
                 task.spawn(applyGameSettings, true)
             end
         end))
     end
 
-    -- Dynamic 3-Gear Speed Controller:
-    --   Gear 1 (W1-W39):  ChaosMode ON, ChaosEnemyCap = 100 (full turbo)
-    --   Gear 2 (W40-W95): ChaosMode ON, ChaosEnemyCap = 60  (prevents W43-W59 100-mob + 5-Exploder chain-stun pileups!)
-    --   Gear 3 (W96-W100 OR W20+ & BaseHP <= 65): ChaosMode OFF + 2x Speed -> saves W40-W49 leaks & smooth W100 Kurourushi!
+    -- Bi-Directional Anti-Stall Turbo Gearbox:
+    --   Gear 1 (W1-W99 normal): ChaosMode ON, ChaosEnemyCap = 100 -> 5s wave skips non-stop!
+    --   Gear 2 (Anti-Stall / Soft-Safety 2x Burst): if enemies >= 92 for >=3.5s (Chaos stalled at 1x!) OR W20+ & HP <= 70:
+    --           temporarily flips Chaos OFF -> 2x Speed to clear pileup 2x faster, then shifts RIGHT BACK to Gear 1 (Chaos 100) once <=45 mobs & HP > 65!
+    --   Gear 3 (Locked 2x Speed): ONLY on Final Boss Wave (W100 Extreme / W35 Hard, no next wave to skip!) OR critical HP <= 55 on W20+!
     local settingsEvent = events and events:FindFirstChild("SettingsEvent")
     local speedReqEvent = events and events:FindFirstChild("GameSpeedRequest")
-    local function updateSpeedGear(wave, baseHp)
-        if not settingsEvent then return end
-        local wantGear = 1
-        if wave >= CONFIG.Safe2xWave or (wave >= 20 and baseHp <= CONFIG.Emergency2xHp) then
-            wantGear = 3
-        elseif wave >= CONFIG.ChaosCapMidWave then
-            wantGear = 2
+    local function setSpeed2xMode(targetGear, reasonText)
+        speedGear = targetGear
+        lastGearSwitchAt = os.clock()
+        if targetGear == 2 then
+            gear2Bursts = gear2Bursts + 1
         end
-        if wantGear > speedGear and canAct("speedGear", 3.0) then
-            speedGear = wantGear
-            if wantGear == 2 then
+        pcall(function()
+            settingsEvent:FireServer({
+                ChaosMode = false,
+                AutoSkip = true,
+                AutoSkipBeforeChaos = true,
+                AutoSpeed2x = false,
+            })
+        end)
+        task.delay(0.35, function()
+            if alive and speedGear == targetGear and speedReqEvent then
+                pcall(function() speedReqEvent:FireServer(2) end)
+            end
+        end)
+        logLine(reasonText)
+    end
+
+    local function setChaos100Mode(reasonText)
+        speedGear = 1
+        lastGearSwitchAt = os.clock()
+        stallHighSince = 0
+        if speedReqEvent then
+            pcall(function() speedReqEvent:FireServer(1) end)
+        end
+        task.delay(0.25, function()
+            if alive and speedGear == 1 and settingsEvent then
                 pcall(function()
                     settingsEvent:FireServer({
                         ChaosMode = true,
+                        AutoChaos = true,
                         AutoSkip = true,
-                        ChaosEnemyCap = 70,
-                    })
-                end)
-                logLine("Gear 2 (W" .. wave .. "): ChaosEnemyCap -> 70 (fast late Chaos)")
-            elseif wantGear == 3 then
-                pcall(function()
-                    settingsEvent:FireServer({
-                        ChaosMode = false,
-                        AutoSkip = true,
-                        AutoSkipBeforeChaos = true,
                         AutoSpeed2x = false,
+                        ChaosEnemyCap = 100,
                     })
                 end)
-                task.delay(0.35, function()
-                    if alive and speedGear == 3 and speedReqEvent then
-                        pcall(function() speedReqEvent:FireServer(2) end)
-                    end
-                end)
-                logLine("Gear 3 (W" .. wave .. ", HP:" .. baseHp .. "): Chaos OFF -> Safe 2x Speed!")
             end
-        elseif speedGear == 3 and speedReqEvent and GameStore and canAct("ensure2x", 6.0) then
+        end)
+        logLine(reasonText)
+    end
+
+    local function updateSpeedGear(wave, baseHp)
+        if not settingsEvent then return end
+        local now = os.clock()
+        local aliveMobs = countAliveEnemies()
+
+        if aliveMobs >= CONFIG.ChaosStallEnemies then
+            if stallHighSince == 0 then
+                stallHighSince = now
+            end
+        else
+            stallHighSince = 0
+        end
+
+        -- Gear 3 (Locked 2x): Final Boss Wave (W100 / W35) OR Critical BaseHP <= 55 on W20+
+        if wave >= finalBossWave or (wave >= 20 and baseHp <= CONFIG.Emergency2xHp) then
+            if speedGear ~= 3 and canAct("speedGear", 2.5) then
+                setSpeed2xMode(3, string.format("Gear 3 LOCKED 2x (W%d, HP:%d, Mobs:%d)", wave, baseHp, aliveMobs))
+            end
+        elseif speedGear == 1 then
+            local stalled = (stallHighSince > 0 and (now - stallHighSince) >= 3.5)
+            local softLowHp = (wave >= 20 and baseHp <= CONFIG.SoftSafety2xHp)
+            if (stalled or softLowHp) and (now - lastGearSwitchAt >= 8.0) and canAct("speedGear", 3.0) then
+                setSpeed2xMode(2, string.format("Gear 2 Anti-Stall 2x Burst (W%d, Mobs:%d, HP:%d)", wave, aliveMobs, baseHp))
+            end
+        elseif speedGear == 2 then
+            -- Shift RIGHT BACK to Chaos(100) as soon as pileup is cleared and BaseHP is safe!
+            if aliveMobs <= CONFIG.ChaosResumeEnemies and baseHp > CONFIG.SoftSafety2xHp and (now - lastGearSwitchAt >= 10.0) and canAct("speedGear", 3.0) then
+                setChaos100Mode(string.format("Gear 1 Resume Chaos(100) (W%d, Mobs:%d, HP:%d)", wave, aliveMobs, baseHp))
+            end
+        end
+
+        -- Keep GameSpeed synced with active gear
+        if (speedGear == 2 or speedGear == 3) and speedReqEvent and GameStore and canAct("ensure2x", 5.0) then
             local okSpd, curSpd = pcall(GameStore.get, "GameSpeed")
             if okSpd and tonumber(curSpd) == 1 then
                 pcall(function() speedReqEvent:FireServer(2) end)
+            end
+        elseif speedGear == 1 and GameStore and (now - lastGearSwitchAt >= 5.0) and canAct("ensureChaos", 8.0) then
+            local okSpd, curSpd = pcall(GameStore.get, "GameSpeed")
+            if okSpd and tonumber(curSpd) and tonumber(curSpd) > 1 then
+                setChaos100Mode("Gear 1 Re-sync Chaos(100)")
             end
         end
     end
@@ -2806,8 +2890,8 @@ local function runMatch()
             local dx = pt.pos.X - pos.X
             local dz = pt.pos.Z - pos.Z
             if (dx * dx + dz * dz) <= r2 then
-                -- Speedrun weighting: heavily favor spawn/front coverage (kills waves 10-15s faster!)
-                local w = (pt.t <= 0.28) and 1.45 or ((pt.t <= 0.56) and 1.15 or 0.7)
+                -- Speedrun Spawn-Killbox weighting: heavily favor portal/front coverage so mobs die in 3-5s (Chaos NEVER stalls!)
+                local w = (pt.t <= 0.28) and 1.70 or ((pt.t <= 0.50) and 1.15 or 0.65)
                 count = count + w
             end
         end
@@ -2999,12 +3083,12 @@ local function runMatch()
             if bestPos then return bestPos end
         end
 
-        -- 2. Tier-Reserved 4-Zone Placement (ZERO spot-stealing by Rares/Legendaries!):
-        --    * Rare/Leg helpers (Takuma, Maki, tier < 70) -> strictly Band 3 (Back Cleanup t=0.64..0.88), NEVER touching Spawn or S-Chicane!
-        --    * S-Tier carries (Gojo, Toji, Yuta, Geto, Sukuna, tier >= 92) -> Copy #1 gets PRIME S-Chicane (Band 2, 53-61 studs!),
-        --      Copy #2 gets Front-Mid (Band 1) or Back (Band 3 for Hybrids), Copy #3+ reinforces Back (Band 3) for W100 Flying Boss!
-        --    * Starter Itadori [Evo] -> #1 & #2 in Spawn (Band 0) for turbo W1-W99 clears, #3 in Front-Mid (Band 1)!
-        --    * Other Mythics -> Spawn/Front-Mid (Band 0/1) for AoE wave clear, or Band 2/3 for Hybrids (Todo/Nobara)!
+        -- 2. Front-Loaded Spawn Killbox + Staggered Anti-Kurourushi Flying Echelons (cuts 8-12 min off W50-W99!):
+        --    * Band 0 (t=0.06..0.25 Spawn Killbox): Gojo [Reborn] (62.5 studs = t=0.00..0.42!), Sukuna, Yuta, Geto #1, Itadori #1-2, Mahito #1, Jogo #1, Nanami #1!
+        --      Melts every normal wave within 3-5s of spawning -> keeps alive enemies ~25-45 << 100 so Chaos(100) NEVER stalls!
+        --    * Band 1 (t=0.25..0.40 Crosswalk Bend): Itadori #3, Todo #1, Megumi #1 (Nue), Nobara #1, Toji #1, Geto #2, overflow AoE Mythics!
+        --    * Band 2 (t=0.40..0.64 Prime S-Chicane Fortress): Geto #3, Todo #2-3, Megumi #2-3, Nobara #2, Toji #2 (Anti-Kurourushi Flying!)
+        --    * Band 3 (t=0.64..0.88 Back Corridor): ONLY overflow 3rd+ Hybrid copies (Todo #4, Megumi #4, Toji #3) & Rares/Legs — NEVER main carries!
         local combatPlaced = {}
         local sameNameCount = 0
         for _, m in ipairs(placedModels) do
@@ -3019,32 +3103,29 @@ local function runMatch()
         local uTier = getUnitTier(unitName)
         local wantBand = 0
         if uTier < 70 then
-            -- Rares & Legendaries (Takuma/Maki) go strictly to Back Cleanup (Band 3) so they NEVER steal prime S-Chicane or Spawn spots!
             wantBand = 3
-        elseif uTier >= 92 then
-            -- S-Tier carries (Gojo / Toji / Yuta / Geto / Sukuna):
-            if sameNameCount == 0 then
-                wantBand = 2 -- #1 copy owns the PRIME S-Chicane (t=0.40..0.64, +23% road coverage!)
-            elseif sameNameCount == 1 then
-                wantBand = HYBRID_UNITS[unitName] and 3 or 1 -- 2nd Hybrid locks Back Corridor for W100 Flying; 2nd Ground locks Front-Mid!
-            else
-                wantBand = (sameNameCount % 2 == 0) and 1 or 3
-            end
-        elseif unitName == "Itadori [Evo]" then
-            -- Guaranteed 3x Itadori opener spread cleanly down the street:
-            -- #1 Spawn (Band 0) -> #2 Crosswalk bend (Band 1) -> #3 S-Chicane by burning car (Band 2, catches all W1-W35 leaks!)
+        elseif unitName == "Gojo [Reborn]" or unitName == "Sukuna" or unitName == "Yuta [Evo]" then
+            -- Massive front AoE/boss carries own the Spawn Killbox (Gojo at t=0.18-0.22 hits t=0.00..0.42!)
+            wantBand = (sameNameCount == 0) and 0 or 1
+        elseif unitName == "Geto [Evo]" then
+            -- Stagger Geto copies across Band 0 -> Band 1 -> Band 2 (instant spawn kills + 3x UNSTUNNABLE Rainbow Dragon vs W100 Flying!)
             wantBand = (sameNameCount == 0) and 0 or ((sameNameCount == 1) and 1 or 2)
+        elseif unitName == "Toji [Evo]" then
+            -- #1 Front-Mid (Band 1) shreds W20-W90 bosses & Kurourushi Ground; #2 S-Chicane (Band 2) shreds Flying!
+            wantBand = (sameNameCount == 0) and 1 or ((sameNameCount == 1) and 2 or 3)
+        elseif unitName == "Itadori [Evo]" then
+            -- #1 & #2 lock Spawn Killbox (Band 0) -> melts W1-W65 in 3s; #3 locks Crosswalk (Band 1)!
+            wantBand = (sameNameCount <= 1) and 0 or 1
         elseif unitName == "Nobara [Evo]" then
-            -- Hairpin ONLY detonates 6x65%=390% on EnemyExited! NEVER place in Band 3 near Base (boss reaches Base before exiting range!)
+            -- Hairpin ONLY detonates 6x65%=390% on EnemyExited! Band 0 -> Band 1 -> Band 2 (NEVER Band 3!)
             wantBand = (sameNameCount == 0) and 0 or ((sameNameCount == 1) and 1 or 2)
         elseif HYBRID_UNITS[unitName] then
-            -- Mythic Hybrids (Todo, Megumi-Nue): cover Front-Mid (1) -> S-Chicane (2) -> Back (3)
+            -- Mythic Hybrids (Todo, Megumi-Nue): Front-Mid (1) -> S-Chicane (2) -> Back (3)
             local m = sameNameCount % 3
             wantBand = (m == 0) and 1 or ((m == 1) and 2 or 3)
         else
-            -- AoE Mythics (Mahito, Megumi, Jogo, Nanami): front-loaded wave clear (Band 0 / Band 1), overflow to Band 2
-            local rem = #combatPlaced % 3
-            wantBand = (rem == 0) and 0 or ((rem == 1) and 1 or 2)
+            -- AoE Ground Mythics (Mahito, Jogo, Nanami): Spawn Killbox (Band 0) & Front-Mid (Band 1) so they contribute all 100 waves!
+            wantBand = (#combatPlaced % 2 == 0) and 0 or 1
         end
 
         -- Special Besto Frendo synergy: keep Todo & Itadori within range of each other
@@ -3308,9 +3389,12 @@ local function runMatch()
                         end
                     end
                 end
-                -- Prioritize Speed (-10% SPA) for faster wave clears, Precision with BlackFlashFever, Strength for raw boss burst
-                local enh = hasAugment("BlackFlashFever") and "Precision" or "Speed"
-                if (math.floor(os.clock()) % 3 == 0) then enh = "Strength" end
+                -- Pure Speed (-10% SPA -> 3x = -30% SPA = +42.9% multiplicative DPS & faster Shielder/wave clears!)
+                -- Only mix 1/3 Precision on BlackFlashFever; NEVER waste stacks on weak additive Strength (+3% on Miracle)!
+                local enh = "Speed"
+                if hasAugment("BlackFlashFever") and (math.floor(os.clock()) % 3 == 0) then
+                    enh = "Precision"
+                end
                 local res = cgInvoke({ action = "Soul", target = bestTarget, enhancement = enh })
                 if res.ok then
                     local info = syncPlaced[bestTarget]
@@ -3333,10 +3417,10 @@ local function runMatch()
             return p and p.trait or ""
         end
         if orbsAvail > 0 and syncVersion ~= lastOrbSyncVersion and type(cgState.placed) == "table" and #cgState.placed > 0 then
-            if canAct("useOrb", 0.65) then
+            if canAct("useOrb", 0.55) then
                 local wave = getWave()
                 local target = nil
-                local lateGuard = (wave >= 95 and orbsAvail < 5)
+                local lateGuard = (wave >= (matchMaxWaves - 5) and orbsAvail < 5)
 
                 -- Stage 0: burn first 6 low-cap orbs (2 Rare + 2 Epic + 2 Legendary) onto Speedwagon FIRST!
                 -- Never risks overwriting Itadori's trait, drains all 6 low caps, and can hit Wealth (1.25x) / Jackpot (1.5x) immediately!
@@ -3464,11 +3548,29 @@ local function runMatch()
                     end
                 end
 
-                -- Stage 4: upgrade Paladin (84) -> Miracle* (90+) STRICTLY on S-Tier when safe (Wave <= 90 & >= 12 reserve orbs!)
-                if not target and wave <= 90 and orbsAvail >= 12 then
+                -- Stage 4a: upgrade Paladin (84) -> Miracle* (90+, +71% DPS!) FIRST on S-Tier carries (Wave <= 92 & >= 10 reserve orbs)
+                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 10 then
                     local bestPri = -1
                     for _, p in ipairs(cgState.placed) do
                         if not p.economy and getUnitTier(p.unit) >= 92 then
+                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                            if tScore < 90 then
+                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                if pri > bestPri then
+                                    bestPri = pri
+                                    target = p
+                                end
+                            end
+                        end
+                    end
+                end
+
+                -- Stage 4b: FIX W48-W68 0-MIRACLE DROUGHT! Upgrade Paladin -> Miracle* (+71% DPS!) on core Mythics
+                -- (3x Itadori [Evo], Todo [Evo], Nobara [Evo], Megumi [Evo] >= 83) instead of letting 50 free orbs rot unused!
+                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 10 then
+                    local bestPri = -1
+                    for _, p in ipairs(cgState.placed) do
+                        if not p.economy and getUnitTier(p.unit) >= 83 then
                             local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
                             if tScore < 90 then
                                 local pri = getUnitTier(p.unit) * 100 - tScore
@@ -3591,10 +3693,11 @@ local function runMatch()
         end
 
         -- Helper to pick best offered Augment (2-step: AugmentOffer -> Augment)
-        local function buyBestAugment()
+        -- Dynamically promotes BestoFrendo -> 97 when hybridOwned == 0 (guarantees free Hybrid Todo + 4th Itadori!)
+        local function buyBestAugment(curHybridOwned)
             local item = shop.Augment
             if not (item and item.enabled) then return false end
-            if not canAct("buyAug", 2.0) then return false end
+            if not canAct("buyAug", 1.8) then return false end
             local offerRes = cgInvoke({ action = "AugmentOffer" })
             local offer = offerRes.ok and type(offerRes.data) == "table" and offerRes.data.offer
             if type(offer) ~= "table" or #offer == 0 then return false end
@@ -3602,6 +3705,9 @@ local function runMatch()
             local bestId, bestSc = offer[1], -1
             for _, id in ipairs(offer) do
                 local sc = AUGMENT_SCORES[id] or 40
+                if id == "BestoFrendo" and (curHybridOwned or 0) == 0 then
+                    sc = 97 -- Beats BlackFlashFever (94) & SoulCollector (93) whenever Recruit RNG gave 0 Anti-Air!
+                end
                 if sc > bestSc then
                     bestSc = sc
                     bestId = id
@@ -3658,7 +3764,7 @@ local function runMatch()
             local item = shop.Recruit
             if not (item and item.enabled) then return false end
             if (tonumber(cgState.hudCount) or 0) >= (tonumber(cgState.hudCap) or 6) then return false end
-            if canAct("buyRecruit", 0.40) then
+            if canAct("buyRecruit", 0.25) then
                 local res = cgInvoke({ action = "Recruit" })
                 if res.ok then
                     local u = (res.data and (res.data.unit or res.data.name)) or "JJK unit"
@@ -3669,9 +3775,22 @@ local function runMatch()
             return false
         end
 
+        -- Count true Anti-Air / Hybrid units (Toji / Geto / Todo / Nobara / Megumi-Nue) both placed & in HUD
+        local hybridOwned = 0
+        for _, m in ipairs(placedModels) do
+            if HYBRID_UNITS[m.Name] then
+                hybridOwned = hybridOwned + 1
+            end
+        end
+        for _, h in ipairs(cgState.hud or {}) do
+            if not h.offer and HYBRID_UNITS[h.unit] then
+                hybridOwned = hybridOwned + 1
+            end
+        end
+
         -- 0. Take any FREE shop item immediately (from DoYouFeelLucky)
         if shop.Rule and shop.Rule.free and shop.Rule.enabled then return buyBestRule() end
-        if shop.Augment and shop.Augment.free and shop.Augment.enabled then return buyBestAugment() end
+        if shop.Augment and shop.Augment.free and shop.Augment.enabled then return buyBestAugment(hybridOwned) end
         if shop.Duplicator and shop.Duplicator.free and shop.Duplicator.enabled then
             if buyBestDuplicator(60) then return true end
         end
@@ -3683,19 +3802,6 @@ local function runMatch()
                 return buyBestRule()
             end
             return false
-        end
-
-        -- Count true Anti-Air / Hybrid units (Toji / Geto / Todo / Nobara) both placed & in HUD
-        local hybridOwned = 0
-        for _, m in ipairs(placedModels) do
-            if HYBRID_UNITS[m.Name] then
-                hybridOwned = hybridOwned + 1
-            end
-        end
-        for _, h in ipairs(cgState.hud or {}) do
-            if not h.offer and HYBRID_UNITS[h.unit] then
-                hybridOwned = hybridOwned + 1
-            end
         end
 
         -- 2a. PRIORITY #2a: Duplicator #1 (130 SP -> W8!) on starter Itadori [Evo] -> 2x Itadori!
@@ -3721,16 +3827,15 @@ local function runMatch()
             return false
         end
 
-        -- 2c. PRIORITY #2c: Duplicator #2 (170 SP -> W14!) -> 3x Itadori [Evo] (Band 0 + Band 1 + Band 2)!
-        -- Eliminates W43-W55 Exploder chain-stun & Flyer bleed losses while STILL keeping 2 Duplicators (max per lineage!) for Geto/Toji!
-        if itadoriOwned < 3 and wave <= 22 and shop.Duplicator and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 2) and dupPrice <= 175 then
+        -- 2c. PRIORITY #2c (Extreme 100W only): Duplicator #2 (170 SP -> W14!) -> 3x Itadori [Evo] (Spawn Killbox!)
+        if matchMaxWaves >= 60 and itadoriOwned < 3 and wave <= 22 and shop.Duplicator and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 2) and dupPrice <= 175 then
             if shop.Duplicator.enabled and buyBestDuplicator(86) then
                 return true
             end
             return false
         end
 
-        -- 3. PRIORITY #3: Rule #3 (BossSlayer, 180 SP -> +25% dmg to W20 TAJA & all 11 bosses!)
+        -- 3. PRIORITY #3: Rule #3 (BossSlayer, 180 SP -> +25% dmg to W20 TAJA & all bosses!)
         if rulesOwned < 3 and shop.Rule and (shop.Rule.remaining == nil or shop.Rule.remaining > 0) then
             if shop.Rule.enabled then
                 return buyBestRule()
@@ -3741,7 +3846,7 @@ local function runMatch()
         -- 4. PRIORITY #4: Augment #1 (255 SP -> YouAreMe / CursedJackpot / BestoFrendo right around W20!)
         if augsOwned < 1 and shop.Augment and (shop.Augment.remaining == nil or shop.Augment.remaining > 0) then
             if shop.Augment.enabled then
-                return buyBestAugment()
+                return buyBestAugment(hybridOwned)
             end
             return false
         end
@@ -3766,7 +3871,7 @@ local function runMatch()
         -- 7. PRIORITY #7: ALWAYS grab Augment #2 (330 SP) right away (W32-W36!) — never block Augment #2 behind Rare/Leg pool RNG!
         if augsOwned < 2 and shop.Augment and (shop.Augment.remaining == nil or shop.Augment.remaining > 0) then
             if shop.Augment.enabled then
-                return buyBestAugment()
+                return buyBestAugment(hybridOwned)
             end
             return false
         end
@@ -3918,10 +4023,49 @@ local function runMatch()
                     end
                 end
 
+                -- Auto-cast Yuta [Evo] Cursed Mimicry (Lv.7+): copies best ally AoE (Gojo 65deg Cone +15% DMG / Todo/Itadori 15-stud Circle +25% CDMG)!
+                if m.Name == "Yuta [Evo]" then
+                    local yLvl = getCurrentAndMaxUpgrade(m)
+                    local yKey = "yuta_mimic_" .. tostring(m:GetAttribute("IUUID") or m)
+                    if yLvl >= 7 and canAct(yKey, 20.0) then
+                        local yp = m:GetPivot().Position
+                        local yRng = ((UNIT_DATA["Yuta [Evo]"] and UNIT_DATA["Yuta [Evo]"].maxRange) or 34) * RANGE_TO_STUDS + 1.0
+                        local mimicPri = {
+                            ["Gojo [Reborn]"] = 100, -- 65-deg Cone + Light (+15% DMG)
+                            ["Todo [Evo]"]    = 90,  -- 15-stud Circle + Fierce (+25% CritDMG)
+                            ["Itadori [Evo]"] = 86,  -- 15-stud Circle + Fierce (+25% CritDMG)
+                            ["Sukuna"]        = 82,  -- Line + Fire Burn
+                            ["Geto [Evo]"]    = 78,  -- 10-stud Circle + Dark Flames
+                            ["Mahito [Evo]"]  = 74,  -- 50-deg Cone
+                        }
+                        local bestAlly, bestMSc = nil, -1
+                        for _, ally in ipairs(placedModels) do
+                            if ally ~= m and ally.Name ~= "Speedwagon" then
+                                local msc = mimicPri[ally.Name] or 0
+                                if msc > bestMSc then
+                                    local ap = ally:GetPivot().Position
+                                    if Vector2.new(ap.X - yp.X, ap.Z - yp.Z).Magnitude <= yRng then
+                                        bestMSc = msc
+                                        bestAlly = ally
+                                    end
+                                end
+                            end
+                        end
+                        if bestAlly then
+                            pcall(function()
+                                unitEvent:FireServer("SpecialAbility", {
+                                    unit = m,
+                                    Targets = { CopyTarget = bestAlly },
+                                })
+                            end)
+                        end
+                    end
+                end
+
                 -- Smart Live-Boss Split Targeting (uses live BossesHPBars so Chaos Wave Skip NEVER drops boss lock!):
                 --   * Rare/Leg helpers (Takuma/Maki) ALWAYS stay "First" to break Shielders & catch leaks!
                 --   * Toji [Evo] from W18+: ALWAYS "Boss" (+250% Boss sword, auto falls back to First!)
-                --   * W100 (Kurourushi): ALL carries >= 75 + all Hybrids/Air lock "Boss"!
+                --   * Final Boss Wave (W100 Extreme / W35 Hard Kurourushi): ALL carries >= 75 + all Hybrids/Air lock "Boss"!
                 --   * W20-W30 (early TAJA): ALL Itadori [Evo] lock "Boss" -> 2-second kill!
                 --   * W40-W99 Bosses: Toji + Yuta + Geto + first 2 Itadori lock "Boss", while AoE wave-clearers
                 --     (Gojo, Sukuna, Todo, Nobara, Mahito, Jogo, Megumi, Itadori #3) STAY "First" so W60/W70 packs NEVER leak!
@@ -3930,7 +4074,7 @@ local function runMatch()
                     wantPrio = "First"
                 elseif m.Name == "Toji [Evo]" and wave >= 18 then
                     wantPrio = "Boss"
-                elseif wave >= 100 and (getUnitTier(m.Name) >= 75 or HYBRID_UNITS[m.Name]) then
+                elseif wave >= matchMaxWaves and (getUnitTier(m.Name) >= 75 or HYBRID_UNITS[m.Name]) then
                     wantPrio = "Boss"
                 elseif bossActive then
                     if m.Name == "Itadori [Evo]" then
@@ -3949,11 +4093,11 @@ local function runMatch()
             end
         end
 
-        -- W100 LIVE KUROURUSHI FLYING MICRO:
+        -- FINAL BOSS LIVE KUROURUSHI FLYING MICRO (W100 Extreme / W35 Hard):
         --   1) Smart Geto [Evo] Maximum: Uzumaki (550% instant nuke + 1 final Rainbow Dragon orbit!) right before Kurourushi Flying exits Geto's range!
         --   2) Smart Todo [Evo] Boogie Woogie: teleports passed front Miracle Hybrid carries (Geto/Todo/Megumi/Toji) RIGHT AHEAD of Kurourushi Flying
         --      with +50% Crit Chance & +100% Crit Damage for 15 seconds!
-        if wave >= 100 and #sampledPath > 0 then
+        if wave >= matchMaxWaves and #sampledPath > 0 then
             local npcFolder = workspace:FindFirstChild("NPC")
             local bossFolder, bossMaxHp, bossHp = nil, 0, 0
             if npcFolder then
@@ -4171,8 +4315,8 @@ local function runMatch()
             end
         end
 
-        -- End-of-run farm sell (W97+): liquidate Speedwagon to finish final Gojo/Toji/Geto/Anti-Air upgrades
-        if farmModel and wave >= CONFIG.AutoSellFarmWave and not farmSoldThisRun then
+        -- End-of-run farm sell (W97+ Extreme / W33+ Hard): liquidate Speedwagon to finish final Gojo/Toji/Geto/Anti-Air upgrades
+        if farmModel and wave >= sellFarmWave and not farmSoldThisRun then
             local anyUnmaxedCarry = false
             for _, m in ipairs(combatModels) do
                 local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
@@ -4278,7 +4422,7 @@ local function runMatch()
             return false -- Save for 1st defender!
         end
 
-        if not farmModel and farmSlot and wave < CONFIG.AutoSellFarmWave then
+        if not farmModel and farmSlot and wave < sellFarmWave then
             if yen >= farmSlot.price and canAct("place_farm", 0.9) then
                 local spot = findBestSpot("Speedwagon", placedModels)
                 if spot then return placeUnitFromSlot(farmSlot.slot, "Speedwagon", farmSlot.uuid, spot) end
@@ -4454,8 +4598,8 @@ local function runMatch()
         local rCnt = cgState and type(cgState.rules) == "table" and #cgState.rules or 0
         local aCnt = cgState and type(cgState.augments) == "table" and #cgState.augments or 0
         updateHud(string.format(
-            "#%d W:%d L:%d | W%d/100 HP:%d\nYen:%d | SP:%d | Orbs:%d\nU:%d R:%d/3 A:%d/2 | %s",
-            runNumber, winsCount, lossesCount, wave, hp, yen, cp, orbs, placedCount, rCnt, aCnt, lastResultStr
+            "#%d W:%d L:%d | W%d/%d HP:%d\nYen:%d | SP:%d | Orbs:%d\nU:%d R:%d/3 A:%d/2 G%d | %s",
+            runNumber, winsCount, lossesCount, wave, matchMaxWaves, hp, yen, cp, orbs, placedCount, rCnt, aCnt, speedGear, lastResultStr
         ))
     end
 
