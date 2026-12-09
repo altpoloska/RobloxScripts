@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v4.5
+    Anime Reborn — Culling Games (Extreme 100W / Hard 35W) Turbo Auto-Farm v4.6
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -16,10 +16,11 @@
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
-    v4.5 Speedrun + Anti-Drought Overhaul:
-      - Bi-directional Anti-Stall Gearbox: full ChaosEnemyCap=100 W1-W99, auto-bursts 2x Speed ONLY while stalled (>=92 mobs for 3.5s) & shifts BACK to Chaos(100) once cleared (<=45 mobs); locks 2x ONLY on Final Boss Wave (W100/W35) or critical HP<=55!
-      - Front-loaded Spawn Killbox (t=0.06..0.32): Gojo/Sukuna/Yuta/Geto#1/Itadori#1-2 melt mobs in 3-5s so enemy count stays ~25-45 << 100 and Chaos NEVER stalls!
-      - Kills W60-W68 4-unit/0-Miracle drought: Stage 4b rolls Paladin->Miracle (+71% DPS!) on Itadori/Todo/Nobara/Megumi using banked orbs, dynamic BestoFrendo priority when 0 Anti-Air, YouAreMe(105)/CursedJackpot(102) top priority, SoulCollector pure Speed (-30% SPA = +43% DPS), and Yuta Cursed Mimicry auto-cast!
+    v4.6 Early-Leak + Anti-Air Miracle Polish (14:55-17m clears + zero W10/W16/W84 throws):
+      - Staggers Itadori #1 upgrades alongside Speedwagon (L2 before Farm L3, L3 before Farm L4, L4 before Farm L5, L5 before Farm L6) + drops greedy farm hold at W1-W20 if HP < 92!
+      - Enables W1-W19 early anti-leak Gear 2 burst (HP <= 82) + emergency Gear 2 (HP <= 55 on W6+), returning right back to Chaos(100) once cleared!
+      - Caps Stage 0 Speedwagon orb dump at 4 orbs on W12+ so Itadori #1 NEVER enters W14-W16 traitless; lowers Stage 4a/4b Paladin->Miracle reserve 10 -> 6 with Hybrid Anti-Air priority & stops Stage 5 Jogo from stealing W78-W85 Miracle orbs!
+      - Keeps BestoFrendo Todo copies in Band 0/1 beside Itadori!
 ]]
 
 -- ============================================================================
@@ -198,7 +199,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v4.5",
+        username = "CG Extreme Auto v4.6",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -478,7 +479,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v4.5 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.6 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -506,7 +507,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v4.5 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.6 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -1184,7 +1185,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v4.5 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v4.6 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1527,7 +1528,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.5 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.6 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1540,7 +1541,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.5 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.6 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1553,7 +1554,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.5 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.6 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1750,7 +1751,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v4.5 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.6 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -2375,7 +2376,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v4.5 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.6 · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -2476,13 +2477,17 @@ local function runMatch()
             end
         elseif speedGear == 1 then
             local stalled = (stallHighSince > 0 and (now - stallHighSince) >= 3.5)
+            local earlyLeak = (wave >= 3 and wave < 20 and baseHp <= 82)
             local softLowHp = (wave >= 20 and baseHp <= CONFIG.SoftSafety2xHp)
-            if (stalled or softLowHp) and (now - lastGearSwitchAt >= 8.0) and canAct("speedGear", 3.0) then
+            local earlyEmergency = (wave >= 6 and baseHp <= CONFIG.Emergency2xHp)
+            local minHold = (earlyLeak or earlyEmergency) and 2.5 or 8.0
+            if (stalled or earlyLeak or softLowHp or earlyEmergency) and (now - lastGearSwitchAt >= minHold) and canAct("speedGear", 2.0) then
                 setSpeed2xMode(2, string.format("Gear 2 Anti-Stall 2x Burst (W%d, Mobs:%d, HP:%d)", wave, aliveMobs, baseHp))
             end
         elseif speedGear == 2 then
             -- Shift RIGHT BACK to Chaos(100) as soon as pileup is cleared and BaseHP is safe!
-            if aliveMobs <= CONFIG.ChaosResumeEnemies and baseHp > CONFIG.SoftSafety2xHp and (now - lastGearSwitchAt >= 10.0) and canAct("speedGear", 3.0) then
+            local resumeMobCap = (wave < 20) and 30 or CONFIG.ChaosResumeEnemies
+            if aliveMobs <= resumeMobCap and baseHp > CONFIG.SoftSafety2xHp and (now - lastGearSwitchAt >= 10.0) and canAct("speedGear", 3.0) then
                 setChaos100Mode(string.format("Gear 1 Resume Chaos(100) (W%d, Mobs:%d, HP:%d)", wave, aliveMobs, baseHp))
             end
         end
@@ -3120,9 +3125,13 @@ local function runMatch()
             -- Hairpin ONLY detonates 6x65%=390% on EnemyExited! Band 0 -> Band 1 -> Band 2 (NEVER Band 3!)
             wantBand = (sameNameCount == 0) and 0 or ((sameNameCount == 1) and 1 or 2)
         elseif HYBRID_UNITS[unitName] then
-            -- Mythic Hybrids (Todo, Megumi-Nue): Front-Mid (1) -> S-Chicane (2) -> Back (3)
-            local m = sameNameCount % 3
-            wantBand = (m == 0) and 1 or ((m == 1) and 2 or 3)
+            -- Mythic Hybrids (Todo, Megumi-Nue): with BestoFrendo keep Todo #1-2 in Band 0/1 beside Itadori!
+            if unitName == "Todo [Evo]" and hasAugment("BestoFrendo") then
+                wantBand = (sameNameCount == 0) and 0 or ((sameNameCount <= 2) and 1 or 2)
+            else
+                local m = sameNameCount % 3
+                wantBand = (m == 0) and 1 or ((m == 1) and 2 or 3)
+            end
         else
             -- AoE Ground Mythics (Mahito, Jogo, Nanami): Spawn Killbox (Band 0) & Front-Mid (Band 1) so they contribute all 100 waves!
             wantBand = (#combatPlaced % 2 == 0) and 0 or 1
@@ -3422,9 +3431,8 @@ local function runMatch()
                 local target = nil
                 local lateGuard = (wave >= (matchMaxWaves - 5) and orbsAvail < 5)
 
-                -- Stage 0: burn first 6 low-cap orbs (2 Rare + 2 Epic + 2 Legendary) onto Speedwagon FIRST!
-                -- Never risks overwriting Itadori's trait, drains all 6 low caps, and can hit Wealth (1.25x) / Jackpot (1.5x) immediately!
-                if totalOrbsSpent < 6 then
+                -- Stage 0: burn first 4-6 low-cap orbs onto Speedwagon FIRST, but NEVER leave Itadori #1 traitless past W11!
+                if totalOrbsSpent < 6 and (wave <= 11 or totalOrbsSpent < 4) then
                     for _, p in ipairs(cgState.placed) do
                         if p.economy then
                             local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
@@ -3548,14 +3556,15 @@ local function runMatch()
                     end
                 end
 
-                -- Stage 4a: upgrade Paladin (84) -> Miracle* (90+, +71% DPS!) FIRST on S-Tier carries (Wave <= 92 & >= 10 reserve orbs)
-                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 10 then
+                -- Stage 4a: upgrade Paladin (84) -> Miracle* (90+, +71% DPS!) FIRST on S-Tier carries (Wave <= 92 & >= 6 reserve orbs)
+                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 6 then
                     local bestPri = -1
                     for _, p in ipairs(cgState.placed) do
                         if not p.economy and getUnitTier(p.unit) >= 92 then
                             local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
                             if tScore < 90 then
-                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                local airBonus = HYBRID_UNITS[p.unit] and 150 or 0
+                                local pri = getUnitTier(p.unit) * 100 + airBonus - tScore
                                 if pri > bestPri then
                                     bestPri = pri
                                     target = p
@@ -3565,15 +3574,16 @@ local function runMatch()
                     end
                 end
 
-                -- Stage 4b: FIX W48-W68 0-MIRACLE DROUGHT! Upgrade Paladin -> Miracle* (+71% DPS!) on core Mythics
-                -- (3x Itadori [Evo], Todo [Evo], Nobara [Evo], Megumi [Evo] >= 83) instead of letting 50 free orbs rot unused!
-                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 10 then
+                -- Stage 4b: FIX W48-W84 LOW-MIRACLE DROUGHT! Upgrade Paladin -> Miracle* (+71% DPS!) on core Mythics
+                -- (Todo/Nobara/Megumi Anti-Air + Itadori >= 83) with >= 6 reserve orbs BEFORE secondary Ground fillers (Jogo/Nanami)!
+                if not target and wave <= (matchMaxWaves - 8) and orbsAvail >= 6 then
                     local bestPri = -1
                     for _, p in ipairs(cgState.placed) do
                         if not p.economy and getUnitTier(p.unit) >= 83 then
                             local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
                             if tScore < 90 then
-                                local pri = getUnitTier(p.unit) * 100 - tScore
+                                local airBonus = HYBRID_UNITS[p.unit] and 150 or 0
+                                local pri = getUnitTier(p.unit) * 100 + airBonus - tScore
                                 if pri > bestPri then
                                     bestPri = pri
                                     target = p
@@ -3583,8 +3593,8 @@ local function runMatch()
                     end
                 end
 
-                -- Stage 5: Overflow spend (orbs > 14 OR Wave >= 78) -> Secret (>=84) on secondary Mythics (Megumi/Jogo/Nanami)
-                if not target and not lateGuard and (orbsAvail > 14 or wave >= 78) then
+                -- Stage 5: Overflow spend ONLY (orbs > 14 OR W86+ with >= 6 reserve) -> Secret (>=84) on secondary Ground fillers (Jogo/Nanami/Mahito)
+                if not target and not lateGuard and (orbsAvail > 14 or (wave >= 86 and orbsAvail >= 6)) then
                     local bestPri = -1
                     for _, p in ipairs(cgState.placed) do
                         if not p.economy and getUnitTier(p.unit) >= 70 then
@@ -4447,13 +4457,13 @@ local function runMatch()
 
         -- PHASE B: Place high-priority S/A combat units sitting in HUD (save Yen if an S-tier carry like Gojo/Geto is waiting!)
         local baseHp = getBaseHP()
-        local greedyEcoSafe = (baseHp >= CONFIG.GreedyHpThreshold)
+        local greedyEcoSafe = (wave <= 20) and (baseHp >= 92) or (baseHp >= CONFIG.GreedyHpThreshold)
         if #combatSlots > 0 then
             local topSlot = combatSlots[1]
             local farmLvl, farmMax = 7, 7
             if farmModel then farmLvl, farmMax = getCurrentAndMaxUpgrade(farmModel) end
 
-            -- When BaseHP >= 75 (greedy eco mode), rush Speedwagon to Lv.5 before spending on non-S-tier extras!
+            -- When BaseHP is clean, rush Speedwagon to Lv.5 before spending on non-core extras (NEVER block Itadori #2/#3 or S-Tiers >=88!)
             local urgentFarmEco = (farmModel ~= nil and farmLvl < 5 and wave <= 16 and greedyEcoSafe and #combatModels >= 1 and topSlot.tier < 88)
             -- Late game (W75+): do NOT burn Yen placing low-tier Ground fillers (Nanami/Jogo/Megumi/Mahito) while Gojo/Toji/Geto still need upgrades!
             local deferFiller = (wave >= 75 and hasUnmaxedSTier and topSlot.tier < 84 and not HYBRID_UNITS[topSlot.unit])
@@ -4468,13 +4478,28 @@ local function runMatch()
             end
         end
 
-        -- PHASE C: Safe Speedwagon Farm Rush (ensures Itadori >= Lv.4 before Speedwagon Lv.5 to prevent W11 10-FPS leaks!)
+        -- PHASE C: Staggered Safe Speedwagon Farm Rush (NEVER leaves Itadori #1 at L1-L3 during W5-W16 Chaos 100!)
+        --   Farm L0->L2: instant (1000+2500 Yen); L2->L3 requires Carry>=L2; L3->L4 requires Carry>=L3; L4->L5 requires Carry>=L4; L5+ requires Carry>=L5!
         if farmModel and wave < 75 then
             local fLvl, fMax = getCurrentAndMaxUpgrade(farmModel)
             if fLvl < fMax then
+                local needLvl = 0
+                if not greedyEcoSafe then
+                    needLvl = (wave <= 20) and 6 or 5
+                elseif fLvl >= 5 then
+                    needLvl = 5
+                elseif fLvl >= 4 then
+                    needLvl = 4
+                elseif fLvl >= 3 then
+                    needLvl = 3
+                elseif fLvl >= 2 then
+                    needLvl = 2
+                elseif wave >= 17 and wave <= 22 then
+                    needLvl = 3
+                end
+
                 local earlyDefenseReady = true
-                if (not greedyEcoSafe) or (wave >= 8 and fLvl >= 4) or (wave >= 17 and wave <= 22) then
-                    local needLvl = (not greedyEcoSafe) and 5 or ((wave >= 8 and fLvl >= 4) and 4 or 3)
+                if needLvl > 0 then
                     local maxCarryLvl = 0
                     for _, m in ipairs(combatModels) do
                         local lvl = getCurrentAndMaxUpgrade(m)
@@ -4490,7 +4515,7 @@ local function runMatch()
                         logLine(string.format("Upgraded Speedwagon -> Lv.%d/%d (%d Yen)", fLvl + 1, fMax, fPrice))
                         return true
                     elseif fPrice and wave <= 22 and greedyEcoSafe and fPrice <= 10500 then
-                        -- Hold Yen for Speedwagon upgrade while BaseHP is healthy!
+                        -- Hold Yen for Speedwagon upgrade while BaseHP is healthy and Itadori meets staggered level floor!
                         return false
                     end
                 end
