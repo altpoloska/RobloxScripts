@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v5.6
+    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v5.7
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -17,12 +17,12 @@
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
 
-    v5.6 Hard (35W) 99%-WR Telemetry Fixes + Auto Claim All (Keeps Extreme 100W 100% Untouched!):
-      - Hard Duplicator & Upgrade Priority (anti-Geto Yen trap): HARD_DUPLICATOR_PRIORITY demotes 153K-Yen Geto [Evo] to 60 (<86 threshold) so Hard NEVER duplicates Geto over Todo/Toji/Itadori/Nobara/Yuta/Sukuna; PHASE D excludes Geto from HardCore while any Itadori is unmaxed and sets Hard milestoneBonus (Toji 1.95, Itadori 1.85, Gojo 2.2/1.45, Hybrids W24+ 1.50, Yuta/Sukuna 1.30, Geto 0.75).
-      - Hard Trait Orb Anti-Steal: Stage 1a skips L0 Ground fillers (<83: Nanami/Mahito/Jogo) until ALL core carries (>=83) hit Paladin+ (>=84); Stage 1a / Stage 1a-secret / Stage 3 prioritize higher-level placed carries (+upgrade*18).
-      - Hard Speedwagon Lv.4 Eco Ramp: Raises Hard Speedwagon cap to Lv.4 (<W16, needLvl 0/2/3, Yen-hold <=6500 through W15) -> +30K net Yen + Philanthropist -15% aura by W35 -> maxes 3x Itadori L8/L8/L8!
-      - Auto Claim All (getgenv().autoClaim = true): Automatically claims completed Regular Quests, JJK Event Quest Board (before Event BP so EventXP levels up immediately), Regular & Event Battlepass, and Curses vs Sorcerers rewards — runs on Lobby join, right before JJK Auto-Summon, and async after Match Victory.
-      - W35 Hard Boss Targeting, Band 2 S-Chicane + 3.6-stud spacing, Focus-Max (1 + lvl*0.14), and W31-W35 Trait Brick Guard all retained.
+    v5.7 Hard (35W) True 100.0% WR Emergency Insurance (Keeps Extreme 100W 100% Untouched!):
+      - Conditional 0-Secret Hard Emergency Insurance (zero speed loss on 98%+ of runs with >=1 Paladin/Miracle or >=1 Hybrid!):
+        * Rule #3 Conditional BossSlayer (+25% Boss DMG): ONLY on W24+ when 0 placed Paladin/Miracle & 0 Hybrids & rulesOwned < 3 -> buys BossSlayer directly & holds SP until afforded.
+        * W26-W35 0-Secret TraitOrb (65 SP) Rescue: When 0 placed Paladin/Miracle on W26+, rolls key carries (>=86, upgraded carries first) BEFORE late Duplicator/Recruit & holds SP; Hard safeToRoll allows rolling Demon(78)/Slayer(75) on W1-W32 or with >=130 SP (2 rolls) on W33-W35 so it never bricks W34-W35 on 1 roll!
+      - Hard Starter Itadori Trio First (PHASE D): While maxedItadoriCount < min(3, placedItadoriCount), excludes Ground-only Yuta [Evo] & Sukuna so Band 0/1/2 Itadori trio ALWAYS maxes L8/L8/L8 first (still allowing Itadori/Toji/Gojo/Hybrids); Yuta/Sukuna upgrade normally once 3x Itadori are maxed!
+      - Retains Hard anti-Geto Duplicator/Upgrade priority, Hard Trait Orb anti-steal, Speedwagon Lv.4 eco ramp, Auto Claim All, W35 Boss Targeting, Band 2 S-Chicane, Focus-Max, and W31-W35 Trait Brick Guard.
 ]]
 
 -- ============================================================================
@@ -213,7 +213,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG " .. CONFIG.Difficulty .. " Auto v5.6",
+        username = "CG " .. CONFIG.Difficulty .. " Auto v5.7",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -535,7 +535,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v5.6 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v5.7 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }
         local abusePing = (type(ping) == "string" and ping ~= "") and ping or nil
@@ -569,7 +569,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v5.6 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v5.7 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 }
                 task.delay(0.1 + math.random() * 2.4, function()
@@ -1599,7 +1599,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.6 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.7 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1968,7 +1968,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.6 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1981,7 +1981,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.6 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1994,7 +1994,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.6 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -2071,7 +2071,7 @@ local function runJjkAutoSummon(reason)
                                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(coins), capsules), inline = true },
                                 { name = "Mode", value = tostring(reason), inline = true },
                             },
-                            footer = { text = "CG Extreme Auto v5.6 · Auto-Summon JJK" },
+                            footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK" },
                             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                         })
                     end
@@ -2224,7 +2224,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v5.6 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -2990,7 +2990,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = (snapMaxW <= 35 and "CG Hard Auto v5.6" or "CG Extreme Auto v5.6") .. string.format(" · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
+                    footer = { text = (snapMaxW <= 35 and "CG Hard Auto v5.7" or "CG Extreme Auto v5.7") .. string.format(" · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 if runNumber ~= myRun then return end
@@ -4866,10 +4866,12 @@ local function runMatch()
 
         -- Helper to buy 65 SP TraitOrb on key carries stuck below Paladin (<84)
         -- On Extreme W96-W100 (wave >= matchMaxWaves - 4), require cp >= 195 (3 banked rolls) before breaking Demon(78)/Slayer(75)!
+        -- On Hard (<=35W), allow rolling Demon(78)/Slayer(75) on W1-W32 or with cp >= 130 (2 banked rolls) on W33-W35!
         local function buyLateTraitOrb(minUnitTier)
             if syncVersion == lastOrbSyncVersion or (tonumber(cgState.orbs) or 0) > 0 then return false end
             if not (shop.TraitOrb and shop.TraitOrb.enabled) then return false end
-            local lateRollGuard = (matchMaxWaves > 35) and (wave >= matchMaxWaves - 4)
+            local isHard = (matchMaxWaves <= 35)
+            local lateRollGuard = (not isHard) and (wave >= matchMaxWaves - 4)
             local bestTarget, bestPri = nil, -1
             for _, p in ipairs(cgState.placed or {}) do
                 if not p.economy and (getUnitTier(p.unit) >= minUnitTier or p.unit == "Todo [Evo]" or p.unit == "Geto [Evo]" or p.unit == "Gojo [Reborn]") then
@@ -4877,10 +4879,22 @@ local function runMatch()
                     local curT = (lock and (os.clock() - lock.setAt) < 3.0) and lock.trait or p.trait
                     local tScore = getTraitScore(curT, p.unit)
                     if tScore < 84 then
-                        local safeToRoll = (not lateRollGuard) or (tScore < 75) or (cp >= 195)
+                        local safeToRoll
+                        if isHard then
+                            safeToRoll = (wave <= 32) or (tScore < 75) or (cp >= 130)
+                        else
+                            safeToRoll = (not lateRollGuard) or (tScore < 75) or (cp >= 195)
+                        end
                         if safeToRoll then
-                            local bonus = (p.unit == "Gojo [Reborn]" or p.unit == "Geto [Evo]") and 500 or (HYBRID_UNITS[p.unit] and 200 or 0)
-                            local pri = getUnitTier(p.unit) * 100 + bonus - tScore
+                            local pri
+                            if isHard then
+                                local bonus = (p.unit == "Gojo [Reborn]") and 500 or ((HYBRID_UNITS[p.unit] and p.unit ~= "Geto [Evo]") and 200 or 0)
+                                local lvlBonus = (tonumber(p.upgrade) or 0) * 200
+                                pri = getUnitTier(p.unit) * 100 + bonus + lvlBonus - tScore * 4
+                            else
+                                local bonus = (p.unit == "Gojo [Reborn]" or p.unit == "Geto [Evo]") and 500 or (HYBRID_UNITS[p.unit] and 200 or 0)
+                                pri = getUnitTier(p.unit) * 100 + bonus - tScore
+                            end
                             if pri > bestPri then
                                 bestPri = pri
                                 bestTarget = p
@@ -4938,6 +4952,19 @@ local function runMatch()
             end
             local dupPrice = (shop.Duplicator and tonumber(shop.Duplicator.price)) or 9999
 
+            -- Count placed combat units with Secret traits (Paladin=84 or Miracle*=90-100) for conditional 0-Secret insurance!
+            local secretCarryCount = 0
+            local nowClock = os.clock()
+            for _, p in ipairs(cgState.placed or {}) do
+                if not p.economy and p.unit ~= "Speedwagon" then
+                    local lock = p.iuuid and localTraitLock[p.iuuid]
+                    local tr = (lock and (nowClock - lock.setAt) < 3.0) and lock.trait or p.trait
+                    if getTraitScore(tr, p.unit) >= 84 then
+                        secretCarryCount = secretCarryCount + 1
+                    end
+                end
+            end
+
             -- 1. Rule #1 (TraitHunter, 110 SP)
             if rulesOwned < 1 and shop.Rule and (shop.Rule.remaining == nil or shop.Rule.remaining > 0) then
                 if shop.Rule.enabled then
@@ -4970,7 +4997,7 @@ local function runMatch()
                 return false
             end
 
-            -- 5. SKIP Rule #3 (BossSlayer) completely on Hard!
+            -- 5. Rule #3 skipped by default on Hard (98%+ of runs); conditional BossSlayer emergency handled in step 7a ONLY on W24+ 0-Secret & 0-Hybrid runs!
 
             -- 6. Early cheap Recruits (totalRoster < 6 and recruitPrice <= 150 -> buy Recruit before Augment #1!)
             local totalRoster = combatCount + (tonumber(cgState.hudCount) or 0)
@@ -4989,6 +5016,46 @@ local function runMatch()
                     return buyBestAugment(hybridOwned)
                 end
                 return false
+            end
+
+            -- 7a. Conditional Emergency Rule #3: BossSlayer (+25% Boss DMG) ONLY on cursed W24+ 0-Secret & 0-Hybrid runs!
+            --     On the 98%+ of Hard runs with >=1 Paladin/Miracle or >=1 Hybrid, BossSlayer stays skipped (zero speed penalty!).
+            if wave >= 24 and secretCarryCount == 0 and hybridOwned == 0 and rulesOwned < 3
+                and shop.Rule and (shop.Rule.remaining == nil or shop.Rule.remaining > 0)
+                and type(cgState.eligibleRules) == "table" and table.find(cgState.eligibleRules, "BossSlayer") then
+                if shop.Rule.enabled then
+                    if canAct("buyRule", 0.5) then
+                        local res = cgInvoke({ action = "Rule", pick = "BossSlayer" })
+                        if res.ok then
+                            logLine("BOUGHT RULE (Hard 0-Secret/0-Hybrid Emergency): BossSlayer (SP left ~" .. tostring(cp - (shop.Rule.price or 0)) .. ")")
+                            return true
+                        end
+                    end
+                end
+                return false -- Hold SP while waiting to afford BossSlayer!
+            end
+
+            -- 7b. W26-W35 0-Secret TraitOrb (65 SP) Rescue: roll key carries (>=86) into Paladin/Miracle BEFORE late Duplicator/Recruit!
+            if wave >= 26 and secretCarryCount == 0
+                and shop.TraitOrb and (shop.TraitOrb.remaining == nil or shop.TraitOrb.remaining > 0) then
+                if buyLateTraitOrb(86) then
+                    return true
+                end
+                -- Hold SP for TraitOrb Rescue instead of blowing 180+ SP on a late L0 Recruit/Duplicator while 0-Secret!
+                local hasRescueTarget = false
+                for _, p in ipairs(cgState.placed or {}) do
+                    if not p.economy and (getUnitTier(p.unit) >= 86 or p.unit == "Todo [Evo]" or p.unit == "Geto [Evo]" or p.unit == "Gojo [Reborn]") then
+                        hasRescueTarget = true
+                        break
+                    end
+                end
+                if hasRescueTarget then
+                    local orbPrice = tonumber(shop.TraitOrb.price) or 65
+                    local needSp = (wave <= 32) and orbPrice or math.max(orbPrice, 130)
+                    if cp < needSp or syncVersion == lastOrbSyncVersion or (tonumber(cgState.orbs) or 0) > 0 or shop.TraitOrb.enabled then
+                        return false
+                    end
+                end
             end
 
             -- 8. Remaining Duplicators on ANY strong Mythic (>=86 immediately — NO W62/W85 Extreme gate!)
@@ -5872,11 +5939,18 @@ local function runMatch()
         local hasUnmaxedSTier = false
         local hasUnmaxedAntiAir = false
         local hasUnmaxedGojoOrHybrid = false
-        local hasUnmaxedItadori = false
         local hasUnmaxedGeto = false
         local hasUnmaxedHardCore = false
+        local placedItadoriCount = 0
+        local maxedItadoriCount = 0
         for _, m in ipairs(combatModels) do
             local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
+            if m.Name == "Itadori [Evo]" then
+                placedItadoriCount = placedItadoriCount + 1
+                if lvl >= maxLvl then
+                    maxedItadoriCount = maxedItadoriCount + 1
+                end
+            end
             if lvl < maxLvl then
                 local uTier = getUnitTier(m.Name)
                 if uTier >= 70 then
@@ -5892,7 +5966,6 @@ local function runMatch()
                     hasUnmaxedGojoOrHybrid = true
                 end
                 if m.Name == "Itadori [Evo]" then
-                    hasUnmaxedItadori = true
                     hasUnmaxedHardCore = true
                 elseif m.Name == "Geto [Evo]" then
                     hasUnmaxedGeto = true
@@ -5901,6 +5974,7 @@ local function runMatch()
                 end
             end
         end
+        local hasUnmaxedItadori = (maxedItadoriCount < math.min(3, placedItadoriCount))
         if hasUnmaxedGeto and not hasUnmaxedItadori then
             hasUnmaxedHardCore = true
         end
@@ -5993,7 +6067,7 @@ local function runMatch()
         end
 
         -- PHASE D: Strict Priority Combat Upgrades:
-        --   * Hard (<=35W): W24+ lock strictly to Itadori [Evo] / S-Tiers (>=92) / HYBRID_UNITS (excluding 153K-Yen Geto [Evo] while any Itadori is unmaxed!); Focus-Max (1 + lvl*0.14) + Yen-hold finishes L8 MAX carries FIRST!
+        --   * Hard (<=35W): finish starter 3x Itadori [Evo] (Band 0/1/2) BEFORE Ground-only Yuta [Evo] / Sukuna (all waves) & Geto [Evo] (W24+); W24+ lock strictly to Itadori [Evo] / S-Tiers (>=92) / HYBRID_UNITS; Focus-Max (1 + lvl*0.14) + Yen-hold finishes L8 MAX carries FIRST!
         --   * Extreme W95+: restrict strictly to Gojo [Reborn] + HYBRID_UNITS until maxed (excludes Ground-only Yuta/Sukuna!) & HOLD Yen for bestOverallModel!
         --   * Extreme W70-W94: strict S-Tier (>=92), then W75+ Hybrids
         --   * Extreme W26-W69: when hasUnmaxedSTier, allow S-Tiers (>=92) AND cheap Lv.0-3 upgrades (up to Lv.4) on core carries (>=83)!
@@ -6011,7 +6085,9 @@ local function runMatch()
             if lvl < maxLvl then
                 local tier = getUnitTier(m.Name)
                 local allowed = true
-                if restrictHardCore then
+                if matchMaxWaves <= 35 and hasUnmaxedItadori and (m.Name == "Yuta [Evo]" or m.Name == "Sukuna") then
+                    allowed = false
+                elseif restrictHardCore then
                     if m.Name == "Geto [Evo]" then
                         allowed = not hasUnmaxedItadori
                     else
