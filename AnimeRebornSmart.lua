@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.1
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.2
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -204,7 +204,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v4.1",
+        username = "CG Extreme Auto v4.2",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -484,7 +484,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v4.1 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.2 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -512,7 +512,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v4.1 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.2 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -571,8 +571,27 @@ local function autoRedeemCodes()
     local uiComm = events and (events:FindFirstChild("UiCommunication") or events:WaitForChild("UiCommunication", 10))
     if not (uiComm and uiComm:IsA("RemoteEvent")) then return end
 
-    -- Read already-redeemed codes from DataAccessAPIClient profile so we never waste time re-sending them
+    -- Read already-redeemed codes from DataAccessAPIClient profile AND local per-UserId cache (so expired codes are never re-tried!)
     local redeemedSet = {}
+    local triedSet = {}
+    local cacheFile = "cg_codes_" .. tostring(LocalPlayer.UserId) .. ".json"
+    if isfile and readfile then
+        local okEx, exists = pcall(isfile, cacheFile)
+        if okEx and exists then
+            local okRd, raw = pcall(readfile, cacheFile)
+            if okRd and type(raw) == "string" and raw ~= "" then
+                local okDec, tbl = pcall(HttpService.JSONDecode, HttpService, raw)
+                if okDec and type(tbl) == "table" then
+                    for _, c in pairs(tbl) do
+                        if type(c) == "string" then
+                            triedSet[string.lower(c)] = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     local libs = ReplicatedStorage:FindFirstChild("Libs")
     local dataClient = safeRequire(libs and libs:FindFirstChild("DataAccessAPIClient"))
     local prof = nil
@@ -586,7 +605,9 @@ local function autoRedeemCodes()
                 if okR and type(rList) == "table" then
                     for _, c in pairs(rList) do
                         if type(c) == "string" then
-                            redeemedSet[string.lower(c)] = true
+                            local low = string.lower(c)
+                            redeemedSet[low] = true
+                            triedSet[low] = true
                         end
                     end
                 end
@@ -604,7 +625,7 @@ local function autoRedeemCodes()
         local low = string.lower(trimmed)
         if seen[low] then return end
         seen[low] = true
-        if not redeemedSet[low] then
+        if (not redeemedSet[low]) and (not triedSet[low]) then
             table.insert(queue, trimmed)
         end
     end
@@ -620,14 +641,14 @@ local function autoRedeemCodes()
     end
 
     if #queue == 0 then
-        logLine("AutoCodes: all codes already redeemed")
+        logLine("AutoCodes: all codes already redeemed/cached (0s skip)")
         return
     end
 
     local beforeCnt = 0
     for _ in pairs(redeemedSet) do beforeCnt = beforeCnt + 1 end
 
-    logLine(string.format("AutoCodes: trying %d unredeemed codes...", #queue))
+    logLine(string.format("AutoCodes: trying %d new codes...", #queue))
     for i, code in ipairs(queue) do
         if not alive then break end
         if hudRefs.stats then
@@ -643,9 +664,23 @@ local function autoRedeemCodes()
         pcall(function()
             uiComm:FireServer("Codes/RedeemCode", code)
         end)
+        triedSet[string.lower(code)] = true
         task.wait(0.65)
         if i % 4 == 0 then
             task.wait(0.35)
+        end
+    end
+
+    -- Persist all tried & redeemed codes to local per-UserId cache so future Lobby visits take 0.0s!
+    if writefile then
+        local outArr = {}
+        for low in pairs(triedSet) do
+            table.insert(outArr, low)
+        end
+        table.sort(outArr)
+        local okEnc, jsonStr = pcall(HttpService.JSONEncode, HttpService, outArr)
+        if okEnc and type(jsonStr) == "string" then
+            pcall(writefile, cacheFile, jsonStr)
         end
     end
 
@@ -1155,7 +1190,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v4.1 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v4.2 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1498,7 +1533,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.1 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.2 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1511,7 +1546,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.1 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.2 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1524,7 +1559,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.1 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.2 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1721,7 +1756,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v4.1 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.2 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -2291,7 +2326,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v4.1 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.2 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
