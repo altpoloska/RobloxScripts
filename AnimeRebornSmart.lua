@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.0
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.1
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -204,7 +204,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v4.0",
+        username = "CG Extreme Auto v4.1",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -484,7 +484,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v4.0 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.1 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -512,7 +512,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v4.0 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.1 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -1155,7 +1155,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v4.0 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v4.1 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1498,7 +1498,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.0 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.1 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1511,7 +1511,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.0 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.1 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1524,7 +1524,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v4.0 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.1 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1721,7 +1721,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v4.0 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.1 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -2109,6 +2109,7 @@ local function runMatch()
     local lastActionCooldowns = {}
     local farmSoldThisRun = false
     local totalOrbsSpent = 0
+    local farmOrbsSpent = 0
     local localTraitLock = {} -- [iuuid] = { trait = string, setAt = os.clock() } prevents 0.5s cgSync race from EVER overwriting Paladin/Miracle!
     local syncVersion = 0
     local lastOrbSyncVersion = -1
@@ -2133,6 +2134,7 @@ local function runMatch()
         table.clear(localTraitLock)
         farmSoldThisRun = false
         totalOrbsSpent = 0
+        farmOrbsSpent = 0
         lastOrbSyncVersion = -1
         speedGear = 1
         runNumber = runNumber + 1
@@ -2289,7 +2291,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v4.0 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.1 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -3282,17 +3284,29 @@ local function runMatch()
                 local target = nil
                 local lateGuard = (wave >= 95 and orbsAvail < 5)
 
-                -- Stage 0: burn first 6 low-cap orbs onto lowest-tier combat unit (prefer Takuma/Maki if placed so Itadori keeps clean rolls!)
+                -- Stage 0: burn first 6 low-cap orbs (2 Rare + 2 Epic + 2 Legendary) onto Speedwagon FIRST!
+                -- Never risks overwriting Itadori's trait, drains all 6 low caps, and can hit Wealth (1.25x) / Jackpot (1.5x) immediately!
                 if totalOrbsSpent < 6 then
-                    local bestDumpScore = 1e9
                     for _, p in ipairs(cgState.placed) do
-                        if not p.economy then
+                        if p.economy then
                             local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
-                            if tScore < 62 then
-                                local pri = tScore * 100 + getUnitTier(p.unit)
-                                if pri < bestDumpScore then
-                                    bestDumpScore = pri
-                                    target = p
+                            if tScore < 100 then
+                                target = p
+                                break
+                            end
+                        end
+                    end
+                    if not target then
+                        local bestDumpScore = 1e9
+                        for _, p in ipairs(cgState.placed) do
+                            if not p.economy then
+                                local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                                if tScore < 62 then
+                                    local pri = tScore * 100 + getUnitTier(p.unit)
+                                    if pri < bestDumpScore then
+                                        bestDumpScore = pri
+                                        target = p
+                                    end
                                 end
                             end
                         end
@@ -3311,6 +3325,20 @@ local function runMatch()
                                     bestPri = pri
                                     target = p
                                 end
+                            end
+                        end
+                    end
+                end
+
+                -- Stage 1b: Roll JACKPOT (1.5x FarmMoneyMult = 18,750 Yen/wave = +468k extra Yen!) on Speedwagon!
+                -- Only 5 Mythical traits exist -> hits Jackpot in ~5-7 free orbs (capped at 18 orbs, only W1-W55).
+                if not target and wave <= 55 and farmOrbsSpent < 18 then
+                    for _, p in ipairs(cgState.placed) do
+                        if p.economy then
+                            local tScore = getTraitScore(effectiveTraitOf(p), p.unit)
+                            if tScore < 100 then
+                                target = p
+                                break
                             end
                         end
                     end
@@ -3390,6 +3418,9 @@ local function runMatch()
                     local res = cgInvoke({ action = "UseOrb", target = target.iuuid })
                     if res.ok then
                         totalOrbsSpent = totalOrbsSpent + 1
+                        if target.economy and totalOrbsSpent > 6 then
+                            farmOrbsSpent = farmOrbsSpent + 1
+                        end
                         local newTrait = (type(res.data) == "table" and (res.data.trait or res.data.name)) or ""
                         if newTrait ~= "" then
                             target.trait = newTrait
