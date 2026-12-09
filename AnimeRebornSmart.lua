@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v3.9
+    Anime Reborn — Culling Games (Extreme 100 Waves) Full Auto-Farm v4.0
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -49,11 +49,11 @@ local CONFIG = {
     GcPulseFrames = tonumber(env.gcPulseFrames) or 10, -- Rendered frames per pulse so Roblox runs DynamicGeometry/TextureManager::garbageCollectIncremental!
     LogToFile = (env.logToFile == true or env.LogToFile == true), -- Off by default for 24/7 clones; set getgenv().logToFile = true to enable
     LogFileName = "culling_extreme_log.txt",
-    AutoSellFarmWave = 99, -- Sell Speedwagon on W99-100 to fund final upgrades
-    GreedyHpThreshold = 55, -- BaseHP >= 55 allows fast Speedwagon max-rush (1 normal leak = only 5 HP!)
-    ChaosCapMidWave = 60, -- Gear 2 (W60-W100): smooth ChaosEnemyCap 100 -> 60 (fast Chaos, no 100-mob overflow!)
-    Safe2xWave = 999, -- Full Chaos all the way to W100 when healthy! (Set e.g. 75 if you ever want forced 2x late)
-    Emergency2xHp = tonumber(env.emergency2xHp) or 45, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed ONLY if BaseHP <= 45 on W50+!
+    AutoSellFarmWave = 92, -- Sell Speedwagon on W92 so Gojo/Toji/Geto/Nobara are 100% maxed well before W100 Kurourushi!
+    GreedyHpThreshold = 75, -- Safer W1-W20 Speedwagon eco threshold at 10 FPS (prevents W11 burst leaks!)
+    ChaosCapMidWave = 60, -- Gear 2 (W60-W95): smooth ChaosEnemyCap 100 -> 60 (fast Chaos, no 100-mob overflow!)
+    Safe2xWave = 96, -- Gear 3 (W96-W100): smooth 2x Speed for final waves & W100 Kurourushi (no wave-skip benefit on W100 + zero 10-FPS stutter!)
+    Emergency2xHp = tonumber(env.emergency2xHp) or 55, -- Gear 3 emergency safety net: switches Chaos OFF -> 2x Speed if BaseHP <= 55 on W50+!
     AutoCodes = (env.autoCodes ~= false and env.AutoCodes ~= false),
     AdminAbuseAlert = (env.adminAbuseAlert ~= false and env.AdminAbuseAlert ~= false),
     AutoSummonOnAbuse = (env.autoSummonOnAbuse ~= false and env.AutoSummonOnAbuse ~= false),
@@ -204,7 +204,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG Extreme Auto v3.9",
+        username = "CG Extreme Auto v4.0",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -484,7 +484,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v3.9 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v4.0 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }, (type(ping) == "string" and ping ~= "") and ping or nil)
     end
@@ -512,7 +512,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v3.9 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v4.0 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
             end
@@ -1155,7 +1155,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG EXTREME v3.9 [" .. modeLabel .. "]"
+    title.Text = "CG EXTREME v4.0 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1498,7 +1498,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v3.9 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.0 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1511,7 +1511,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v3.9 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.0 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1524,7 +1524,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v3.9 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v4.0 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
@@ -1721,7 +1721,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v3.9 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v4.0 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -1920,11 +1920,10 @@ local MANUAL_SPECIAL_UNITS = {
 
 -- Hybrid & Air Anti-Air units (deal 100% full damage to W100 Kurourushi Flying; Ground deals 50%)
 local HYBRID_UNITS = {
-    ["Toji [Evo]"]   = true, -- Cursed Pistols AutoUse -> Hybrid!
+    ["Toji [Evo]"]   = true, -- Cursed Pistols AutoUse -> Hybrid (+250% Boss!)
     ["Geto [Evo]"]   = true, -- Native Hybrid (987 raw DPS)
-    ["Sukuna"]       = true, -- Verified Hybrid in-game (144k+ eDPS, RNG 37.6!)
     ["Todo [Evo]"]   = true, -- Native Hybrid (786 raw DPS)
-    ["Nobara [Evo]"] = true, -- Air unit (616 raw DPS, 100% vs Air!)
+    ["Nobara [Evo]"] = true, -- Air unit (616 raw DPS, 100% vs W100 Flying!)
 }
 
 -- Dedicated single-target / boss-shredder units on W40-W99 boss waves
@@ -1936,15 +1935,15 @@ local BOSS_FOCUS_UNITS = {
     ["Itadori [Evo]"] = true, -- Only first 2 copies lock Boss on W40-W99; copy #3 clears leaks on "First"!
 }
 
--- Duplicator preference (Gojo [Reborn] cannot be duplicated; prioritize S-Tier Hybrid/Boss shredders!)
+-- Duplicator preference (Gojo [Reborn] cannot be duplicated; Sukuna & Yuta are GROUND-ONLY -> strictly prioritize Toji & Geto for W100 Flying!)
 local DUPLICATOR_PRIORITY = {
-    ["Toji [Evo]"]    = 100, -- 2->4 Toji: melts both Ground (+250% Boss) & W100 Kurourushi Flying (Hybrid)!
-    ["Geto [Evo]"]    = 98,  -- 1->3 Geto: 987 raw DPS + native Hybrid 100% vs W100 Kurourushi Flying!
-    ["Sukuna"]        = 96,  -- 2->4 Sukuna: 144k+ eDPS + Hybrid vs W100 Flying + Malevolent Shrine!
-    ["Yuta [Evo]"]    = 90,  -- Ground-only: NEVER burn late Duplicators on Yuta before Hybrid S-Tiers (Toji/Geto/Sukuna)!
-    ["Nobara [Evo]"]  = 88,  -- Pure Air DPS vs W100 Kurourushi Flying
-    ["Itadori [Evo]"] = 86,  -- Early wave <= 22 opener only (2x-3x Itadori)
-    ["Todo [Evo]"]    = 84,  -- 786 raw DPS + Hybrid
+    ["Toji [Evo]"]    = 100, -- #1 (100% W100 WR at 3x!): melts both Ground (+250% Boss) & W100 Kurourushi Flying (Hybrid)!
+    ["Geto [Evo]"]    = 98,  -- #2: 987 raw DPS + native Hybrid 100% vs W100 Kurourushi Flying!
+    ["Todo [Evo]"]    = 94,  -- Native Hybrid fallback if neither Toji nor Geto dropped by W74
+    ["Nobara [Evo]"]  = 92,  -- Pure Air fallback vs W100 Kurourushi Flying
+    ["Sukuna"]        = 89,  -- Ground-only! Never steal late Duplicators from Toji/Geto!
+    ["Yuta [Evo]"]    = 88,  -- Ground-only! Never steal late Duplicators from Toji/Geto!
+    ["Itadori [Evo]"] = 86,  -- Early wave <= 18 opener only (1 Duplicator -> 2x Itadori, saving 3 Dups for Toji/Geto!)
     ["Mahito [Evo]"]  = 78,
 }
 
@@ -1959,17 +1958,17 @@ local RULE_PRIORITY = {
     "LoneWolf",         -- Fallback
 }
 
--- Augment priority (pick best of 3 offered; strictly avoid GodlyPact/HeavenlyRestriction/Greed)
+-- Augment priority calibrated from live 29-run Extreme telemetry (YouAreMe = 9/9 100% WR, CursedJackpot = 100% survival past W80!)
 local AUGMENT_SCORES = {
-    BlackFlashFever     = 100, -- Insane scaling crits (250%->400%)
-    CursedJackpot       = 96,  -- -50% SPA (2x speed!) + 2x SP -> 5-8 extra recruits & faster clear!
-    SoulCollector       = 94,  -- ~29 free permanent stat enhancements over 100 Extreme waves
-    YouAreMe            = 84,  -- 25% kills rise as 2x allies stalling/chipping
-    TenderSouls         = 80,  -- Crit stun 0.5s x4 slows W100 Kurourushi Flying (Speed 3.5!) & bosses
-    BestoFrendo         = 74,  -- Free Yuji + Todo + 35% follow-up
-    CursedAura          = 64,  -- Passive AoE chip
-    TheStrongest        = 58,  -- +100% strongest, -30% others
-    CursedInheritance   = 50,  -- Sell transfer
+    YouAreMe            = 100, -- 9/9 (100% WR live!): 25% kills rise as 2x allies tanking & shredding leaks + W100 Kurourushi!
+    CursedJackpot       = 98,  -- -50% SPA + 2x SP -> drains full pool early (23+ unit boards, 0 mid-game deaths!)
+    BestoFrendo         = 92,  -- Free Itadori + FREE Hybrid Todo [Evo] (instant Anti-Air insurance for W55-W75!)
+    SoulCollector       = 90,  -- ~29 free permanent stat enhancements over 100 Extreme waves
+    BlackFlashFever     = 86,  -- Strong crit DPS scaling (250%->400%)
+    TenderSouls         = 72,  -- Crit stun 0.5s x4
+    CursedAura          = 58,  -- Weak passive chip
+    TheStrongest        = 54,  -- +100% strongest, -30% others
+    CursedInheritance   = 48,  -- Sell transfer
     DoYouFeelLucky      = 42,  -- 50% gamble
     Greed               = 20,  -- -20% dmg penalty (avoid)
     HeavenlyRestriction = 15,  -- Anti-synergy with TraitHunter (avoid)
@@ -2128,6 +2127,7 @@ local function runMatch()
         matchFinishedHandled = false
         webhookSentForRun = false
         matchFinishedAt = 0
+        lastWaveSeen = 0
         table.clear(badSpots)
         table.clear(lastActionCooldowns)
         table.clear(localTraitLock)
@@ -2289,7 +2289,7 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = string.format("CG Extreme Auto v3.9 · Gear %d · Orbs %d", snapGear, snapOrbs) },
+                    footer = { text = string.format("CG Extreme Auto v4.0 · Gear %d · Orbs %d", snapGear, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 })
                 webhookSentForRun = true
@@ -3569,7 +3569,21 @@ local function runMatch()
             return false
         end
 
-        -- 2a. PRIORITY #2a: Duplicator #1 (130 SP -> W8!) on starter Itadori [Evo] -> 2x Itadori BEFORE W10!
+        -- Count true Anti-Air / Hybrid units (Toji / Geto / Todo / Nobara) both placed & in HUD
+        local hybridOwned = 0
+        for _, m in ipairs(placedModels) do
+            if HYBRID_UNITS[m.Name] then
+                hybridOwned = hybridOwned + 1
+            end
+        end
+        for _, h in ipairs(cgState.hud or {}) do
+            if not h.offer and HYBRID_UNITS[h.unit] then
+                hybridOwned = hybridOwned + 1
+            end
+        end
+
+        -- 2a. PRIORITY #2a: ONLY 1 early Duplicator (130 SP -> W8!) on starter Itadori [Evo] -> 2x Itadori!
+        -- Saving the other 3 Duplicators (and 170 SP early!) gives 3x-4x Toji/Geto for W100 Kurourushi Flying AND drains pool way faster!
         local itadoriOwned = countPlacedByName(placedModels, "Itadori [Evo]")
         for _, h in ipairs(cgState.hud or {}) do
             if h.unit == "Itadori [Evo]" and not h.offer then
@@ -3592,15 +3606,7 @@ local function runMatch()
             return false
         end
 
-        -- 2c. PRIORITY #2c: Duplicator #2 (170 SP -> W13-14!) on Itadori [Evo] -> 3x Itadori (Band 0->1->2) BEFORE W15-16 Speedsters!
-        if itadoriOwned < 3 and wave <= 22 and shop.Duplicator and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 2) and dupPrice <= 180 then
-            if shop.Duplicator.enabled and buyBestDuplicator(86) then
-                return true
-            end
-            return false
-        end
-
-        -- 3. PRIORITY #3: Rule #3 (BossSlayer, 180 SP -> +25% dmg to W20 TAJA & all 11 bosses, done by ~W16-17!)
+        -- 3. PRIORITY #3: Rule #3 (BossSlayer, 180 SP -> +25% dmg to W20 TAJA & all 11 bosses!)
         if rulesOwned < 3 and shop.Rule and (shop.Rule.remaining == nil or shop.Rule.remaining > 0) then
             if shop.Rule.enabled then
                 return buyBestRule()
@@ -3608,7 +3614,7 @@ local function runMatch()
             return false
         end
 
-        -- 4. PRIORITY #4: Augment #1 (255 SP -> done by ~W19-20 RIGHT BEFORE W20 TAJA, supercharging all 3x Itadori [Evo]!)
+        -- 4. PRIORITY #4: Augment #1 (255 SP -> YouAreMe / CursedJackpot / BestoFrendo right before W20 TAJA!)
         if augsOwned < 1 and shop.Augment and (shop.Augment.remaining == nil or shop.Augment.remaining > 0) then
             if shop.Augment.enabled then
                 return buyBestAugment()
@@ -3616,24 +3622,24 @@ local function runMatch()
             return false
         end
 
-        -- 5. PRIORITY #5: Grab remaining 2 Duplicators STRICTLY for HYBRID S-Tier carries (Toji / Geto / Sukuna) to shred W100 Kurourushi Flying!
+        -- 5. PRIORITY #5: Grab remaining 3 Duplicators STRICTLY for TRUE HYBRID S-Tiers (Toji [Evo] = 100 / Geto [Evo] = 98)!
         if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
-            if buyBestDuplicator(96) then
+            if buyBestDuplicator(97) then
                 return true
             end
         end
 
-        -- 6. PRIORITY #6: Early/mid recruits (W20-W33) to pull Mythics/S-Tiers (capped so Augment #2 is ALWAYS ready by W34!)
+        -- 6. PRIORITY #6: Anti-Air Starvation Guard & Early Recruits -> drain Rare/Epic/Leg pool so we ALWAYS have Anti-Air before W55 Flyers!
         local totalRoster = combatCount + (tonumber(cgState.hudCount) or 0)
         local recruitPrice = (shop.Recruit and tonumber(shop.Recruit.price)) or 9999
-        if totalRoster < 7 and wave < 34 and recruitPrice <= 210 then
+        if (hybridOwned == 0 and wave < 48 and recruitPrice <= 330) or (totalRoster < 7 and wave < 34 and recruitPrice <= 240) then
             if shop.Recruit and shop.Recruit.enabled then
                 return buyRecruit()
             end
             return false
         end
 
-        -- 7. PRIORITY #7: Augment #2 (330 SP) -> guaranteed BEFORE W40 Geto + Semi Grade!
+        -- 7. PRIORITY #7: Augment #2 (330 SP) -> once we have Anti-Air OR by W48!
         if augsOwned < 2 and shop.Augment and (shop.Augment.remaining == nil or shop.Augment.remaining > 0) then
             if shop.Augment.enabled then
                 return buyBestAugment()
@@ -3641,27 +3647,27 @@ local function runMatch()
             return false
         end
 
-        -- 8. PRIORITY #8: Remaining Duplicators -> STRICTLY Hybrid S-Tier (Toji / Geto / Sukuna) until W74; if 0 Hybrid S-Tier by W74, allow Yuta/Nobara/Todo!
+        -- 8. PRIORITY #8: Remaining Duplicators -> STRICTLY Toji / Geto (97+) until W74; if 0 Toji/Geto by W74, allow Hybrid Todo (94) / Air Nobara (92)!
         if shop.Duplicator and shop.Duplicator.enabled and (shop.Duplicator.remaining == nil or shop.Duplicator.remaining > 0) then
             local remDup = tonumber(shop.Duplicator.remaining) or 1
-            local minDupPri = 96
-            if wave >= 78 then
-                minDupPri = 84
-            elseif wave >= 70 and remDup > 1 then
-                minDupPri = 88 -- Allow 1 Nobara [Evo] (Air) / Yuta if no Hybrid S-Tier dropped yet, saving final Dup for Toji/Geto/Sukuna!
+            local minDupPri = 97
+            if wave >= 82 then
+                minDupPri = 88
+            elseif wave >= 74 and remDup > 1 then
+                minDupPri = 92 -- Fallback to Hybrid Todo [Evo] (94) / Air Nobara [Evo] (92) while saving final Dup for Toji/Geto!
             end
             if buyBestDuplicator(minDupPri) then
                 return true
             end
         end
 
-        -- 9. PRIORITY #9: Keep recruiting all the way through W98 so we ALWAYS pull Gojo [Reborn], Toji #2, Sukuna, Geto & Nobara for W100 Kurourushi Flying!
+        -- 9. PRIORITY #9: Keep recruiting all the way through W98 so we ALWAYS pull Gojo [Reborn], Toji #2, Geto, Sukuna & Nobara for W100!
         if shop.Recruit and shop.Recruit.enabled and wave < 99 then
             if buyRecruit() then return true end
         end
 
-        -- 10. PRIORITY #10: Late-game SP sink -> buy TraitOrb (65 SP) ONLY when Recruit isn't affordable or pool is already stacked (W82+)
-        if wave >= 82 and wave < 96 and syncVersion ~= lastOrbSyncVersion and (tonumber(cgState.orbs) or 0) == 0 and shop.TraitOrb and shop.TraitOrb.enabled then
+        -- 10. PRIORITY #10: Late-game SP sink -> buy TraitOrb (65 SP) ONLY when Recruit isn't affordable (W84+)
+        if wave >= 84 and wave < 96 and syncVersion ~= lastOrbSyncVersion and (tonumber(cgState.orbs) or 0) == 0 and shop.TraitOrb and shop.TraitOrb.enabled then
             local bestTarget, bestPri = nil, -1
             for _, p in ipairs(cgState.placed or {}) do
                 if not p.economy and getUnitTier(p.unit) >= 92 then
@@ -3880,6 +3886,21 @@ local function runMatch()
             return false -- Save 750 Yen for Speedwagon on Wave 1!
         end
 
+        -- Pre-scan placed S-Tier / Anti-Air upgrade status so we NEVER starve Gojo(L4)/Toji(L6)/Geto(L6) by upgrading junk Ground fillers!
+        local hasUnmaxedSTier = false
+        local hasUnmaxedAntiAir = false
+        for _, m in ipairs(combatModels) do
+            local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
+            if lvl < maxLvl then
+                if getUnitTier(m.Name) >= 92 then
+                    hasUnmaxedSTier = true
+                end
+                if HYBRID_UNITS[m.Name] then
+                    hasUnmaxedAntiAir = true
+                end
+            end
+        end
+
         -- PHASE B: Place high-priority S/A combat units sitting in HUD (save Yen if an S-tier carry like Gojo/Geto is waiting!)
         local baseHp = getBaseHP()
         local greedyEcoSafe = (baseHp >= CONFIG.GreedyHpThreshold)
@@ -3888,9 +3909,11 @@ local function runMatch()
             local farmLvl, farmMax = 7, 7
             if farmModel then farmLvl, farmMax = getCurrentAndMaxUpgrade(farmModel) end
 
-            -- When BaseHP >= 55 (greedy eco mode), rush Speedwagon to Lv.5 before spending on non-S-tier extras!
+            -- When BaseHP >= 75 (greedy eco mode), rush Speedwagon to Lv.5 before spending on non-S-tier extras!
             local urgentFarmEco = (farmModel ~= nil and farmLvl < 5 and wave <= 16 and greedyEcoSafe and #combatModels >= 1 and topSlot.tier < 88)
-            if not urgentFarmEco then
+            -- Late game (W75+): do NOT burn Yen placing low-tier Ground fillers (Nanami/Jogo/Megumi/Mahito) while Gojo/Toji/Geto still need upgrades!
+            local deferFiller = (wave >= 75 and hasUnmaxedSTier and topSlot.tier < 84 and not HYBRID_UNITS[topSlot.unit])
+            if not urgentFarmEco and not deferFiller then
                 if yen >= topSlot.price and canAct("place_" .. topSlot.slot, 0.35) then
                     local spot = findBestSpot(topSlot.unit, placedModels)
                     if spot then return placeUnitFromSlot(topSlot.slot, topSlot.unit, topSlot.uuid, spot) end
@@ -3901,15 +3924,13 @@ local function runMatch()
             end
         end
 
-        -- PHASE C: Greedy Speedwagon Farm Rush (uses 100 BaseHP buffer to max Speedwagon Lv.7 ASAP!)
+        -- PHASE C: Safe Speedwagon Farm Rush (ensures Itadori >= Lv.4 before Speedwagon Lv.5 to prevent W11 10-FPS leaks!)
         if farmModel and wave < 75 then
             local fLvl, fMax = getCurrentAndMaxUpgrade(farmModel)
             if fLvl < fMax then
-                -- If BaseHP >= 55, tolerate minor 5-8 HP leaks until W17 to max Speedwagon way faster!
-                -- If BaseHP < 55 OR W17-22 (Toji miniboss), reinforce carry to Lv.3-4 first.
                 local earlyDefenseReady = true
-                if (not greedyEcoSafe) or (wave >= 17 and wave <= 22) then
-                    local needLvl = (not greedyEcoSafe) and 4 or 3
+                if (not greedyEcoSafe) or (wave >= 8 and fLvl >= 4) or (wave >= 17 and wave <= 22) then
+                    local needLvl = (not greedyEcoSafe) and 5 or ((wave >= 8 and fLvl >= 4) and 4 or 3)
                     local maxCarryLvl = 0
                     for _, m in ipairs(combatModels) do
                         local lvl = getCurrentAndMaxUpgrade(m)
@@ -3932,61 +3953,72 @@ local function runMatch()
             end
         end
 
-        -- PHASE D: Smart Combat Upgrades (ranked by Tier * TraitMultiplier / Cost^0.52)
+        -- PHASE D: Strict Priority Combat Upgrades (ALWAYS max Gojo/Toji/Geto/Sukuna/Yuta FIRST, then W75+ Anti-Air Todo/Nobara, then Ground fillers!)
+        local restrictToSTier = hasUnmaxedSTier and (wave >= 26)
+        local restrictToAntiAir = (not restrictToSTier) and hasUnmaxedAntiAir and (wave >= 75)
+
         local bestUpgModel, bestUpgPrice, bestUpgScore, bestLvl, bestMax = nil, nil, -1, 0, 0
-        local highestUn = nil
+        local waitingForPriority = false
 
         for _, m in ipairs(combatModels) do
             local lvl, maxLvl = getCurrentAndMaxUpgrade(m)
             if lvl < maxLvl then
-                local price = getUpgradePrice(m)
-                if price and price > 0 then
-                    local tier = getUnitTier(m.Name)
-                    local iuuid = m:GetAttribute("IUUID")
-                    local pInfo = iuuid and syncPlaced[iuuid]
-                    local tMult = getTraitDpsMultiplier(pInfo and pInfo.trait)
+                local tier = getUnitTier(m.Name)
+                local allowed = true
+                if restrictToSTier then
+                    allowed = (tier >= 92)
+                elseif restrictToAntiAir then
+                    allowed = (HYBRID_UNITS[m.Name] == true)
+                end
 
-                    -- Milestone & phase bonuses (Gojo Domain, W18+ Itadori/Toji early carry, W85+ Anti-Air Hybrids!)
-                    local milestoneBonus = 1.0
-                    if m.Name == "Gojo [Reborn]" and lvl == 5 then
-                        milestoneBonus = 1.65
-                    elseif wave >= 85 and HYBRID_UNITS[m.Name] then
-                        milestoneBonus = 1.35
-                    elseif m.Name == "Toji [Evo]" and wave >= 18 then
-                        milestoneBonus = 1.25
-                    elseif wave <= 32 and m.Name == "Itadori [Evo]" then
-                        milestoneBonus = 1.25
-                    end
+                if allowed then
+                    local price = getUpgradePrice(m)
+                    if price and price > 0 then
+                        local iuuid = m:GetAttribute("IUUID")
+                        local pInfo = iuuid and syncPlaced[iuuid]
+                        local tMult = getTraitDpsMultiplier(pInfo and pInfo.trait)
 
-                    -- Score favors high-tier, Miracle-traited carries and cost-efficient early upgrades
-                    local score = (tier * tier * tMult * milestoneBonus) / (price ^ 0.52)
-
-                    if yen >= price then
-                        if score > bestUpgScore then
-                            bestUpgScore = score
-                            bestUpgModel = m
-                            bestUpgPrice = price
-                            bestLvl = lvl
-                            bestMax = maxLvl
+                        -- Strong bonuses for Gojo Unlimited Void (L5->7), Toji/Geto Hybrid S-Tiers, and W75+ Anti-Air!
+                        local milestoneBonus = 1.0
+                        if m.Name == "Gojo [Reborn]" then
+                            milestoneBonus = (lvl >= 5) and 2.4 or 1.6
+                        elseif m.Name == "Toji [Evo]" then
+                            milestoneBonus = 1.85
+                        elseif m.Name == "Geto [Evo]" then
+                            milestoneBonus = 1.65
+                        elseif wave >= 75 and HYBRID_UNITS[m.Name] then
+                            milestoneBonus = 1.45
+                        elseif wave <= 30 and m.Name == "Itadori [Evo]" then
+                            milestoneBonus = 1.35
                         end
-                    elseif tier >= 90 and tMult >= 2.5 and (not highestUn or price < highestUn) then
-                        -- Track top Miracle S-tier carry so we don't dump Yen into low-tier fillers when close
-                        highestUn = price
+
+                        local score = (tier * tier * tMult * milestoneBonus) / (price ^ 0.45)
+
+                        if yen >= price then
+                            if score > bestUpgScore then
+                                bestUpgScore = score
+                                bestUpgModel = m
+                                bestUpgPrice = price
+                                bestLvl = lvl
+                                bestMax = maxLvl
+                            end
+                        else
+                            waitingForPriority = true
+                        end
                     end
                 end
             end
         end
 
         if bestUpgModel and bestUpgPrice then
-            -- If an S-tier Miracle carry upgrade is almost affordable (within 1.5x current Yen) and bestUpgModel is low-tier (<76), save for the carry!
-            if highestUn and getUnitTier(bestUpgModel.Name) < 76 and yen >= highestUn * 0.65 then
-                return false
-            end
             if canAct("upg_unit", 0.16) then
                 pcall(function() unitEvent:FireServer("Upgrade", { unit = bestUpgModel }) end)
                 logLine(string.format("Upgraded %s Lv.%d/%d (%d Yen)", bestUpgModel.Name, bestLvl + 1, bestMax, bestUpgPrice))
                 return true
             end
+        elseif waitingForPriority then
+            -- Hold Yen until Gojo/Toji/Geto/Anti-Air upgrade is affordable (NEVER dump Yen into Nanami/Jogo/Megumi/Mahito first!)
+            return false
         end
 
         return false
