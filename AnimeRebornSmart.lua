@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v5.7
+    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v5.8
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -16,6 +16,12 @@
         -- getgenv().adminAbusePing = "@everyone" -- Optional ping string for Admin Abuse & Shiny Yuta jackpot alerts ("" to mute ping)
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
+
+    v5.8 Shiny Drop Detection & Jackpot Ping (EndGame + Auto-Summon):
+      - Match EndGame now resolves dropped unit UUIDs (`unitDrops`) against `Inventory.Units` (with short replication retry) AND parses `ShinyUnits`:
+        * Cleanly replaces raw UUIDs (`+1 83b2c91b-...`) with unit name + Shiny tag (`**SHINY +1 Itadori**`).
+        * Any Shiny unit drop (e.g., Shiny Itadori) turns the EndGame Discord embed GOLD and sends an instant ping (`getgenv().adminAbusePing`, default `@everyone`).
+      - Auto-Summon also triggers an instant GOLD ping alert on `SHINY ITADORI` in addition to `SHINY YUTA` / `SHINY GETO`.
 
     v5.7 Hard (35W) True 100.0% WR Emergency Insurance (Keeps Extreme 100W 100% Untouched!):
       - Conditional 0-Secret Hard Emergency Insurance (zero speed loss on 98%+ of runs with >=1 Paladin/Miracle or >=1 Hybrid!):
@@ -213,7 +219,7 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG " .. CONFIG.Difficulty .. " Auto v5.7",
+        username = "CG " .. CONFIG.Difficulty .. " Auto v5.8",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -535,7 +541,7 @@ local function startAdminAbuseWatcher()
                 { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
                 { name = "Action", value = actionText, inline = true },
             },
-            footer = { text = "CG Extreme Auto v5.7 · AdminAbuseState Watcher" },
+            footer = { text = "CG Extreme Auto v5.8 · AdminAbuseState Watcher" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         }
         local abusePing = (type(ping) == "string" and ping ~= "") and ping or nil
@@ -569,7 +575,7 @@ local function startAdminAbuseWatcher()
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     },
-                    footer = { text = "CG Extreme Auto v5.7 · AdminAbuseState Watcher" },
+                    footer = { text = "CG Extreme Auto v5.8 · AdminAbuseState Watcher" },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                 }
                 task.delay(0.1 + math.random() * 2.4, function()
@@ -1599,7 +1605,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.7 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.8 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1968,7 +1974,7 @@ local function runJjkAutoSummon(reason)
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                     { name = "Mode", value = tostring(reason), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Yuta" then
@@ -1981,7 +1987,7 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             })
                         elseif uName == "Geto" and isShiny then
@@ -1994,12 +2000,26 @@ local function runJjkAutoSummon(reason)
                                 fields = {
                                     { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
                                 },
-                                footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK" },
+                                footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
                                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                             }, getPingText())
                         elseif uName == "Geto" then
                             keptGeto = keptGeto + 1
                             logLine("Pulled Geto (Normal)")
+                        elseif uName == "Itadori" and isShiny then
+                            keptShinyMythicCount = keptShinyMythicCount + 1
+                            keptShinyMythics[uName] = (keptShinyMythics[uName] or 0) + 1
+                            logLine("!!! JACKPOT: PULLED SHINY ITADORI !!!")
+                            sendDiscordWebhook({
+                                title = "JACKPOT!! SHINY ITADORI PULLED!!",
+                                color = 16766720,
+                                description = string.format("**%s** pulled **SHINY ITADORI**!", tostring(LocalPlayer.Name)),
+                                fields = {
+                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
+                                },
+                                footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
+                                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                            }, getPingText())
                         else
                             keptShinyMythicCount = keptShinyMythicCount + 1
                             keptShinyMythics[uName] = (keptShinyMythics[uName] or 0) + 1
@@ -2071,7 +2091,7 @@ local function runJjkAutoSummon(reason)
                                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(coins), capsules), inline = true },
                                 { name = "Mode", value = tostring(reason), inline = true },
                             },
-                            footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK" },
+                            footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
                             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
                         })
                     end
@@ -2224,7 +2244,7 @@ local function runJjkAutoSummon(reason)
                 { name = "Kept Highlights", value = keptStr, inline = false },
                 { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
             },
-            footer = { text = "CG Extreme Auto v5.7 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
+            footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         })
     end
@@ -2886,35 +2906,6 @@ local function runMatch()
                 end
             end
 
-            -- Parse EndGame rewards (Currencies, Items, Units)
-            local rewardParts = {}
-            local function collectRewardPool(pool)
-                if type(pool) ~= "table" then return end
-                for cat, tbl in pairs(pool) do
-                    if type(tbl) == "table" and (cat == "Currencies" or cat == "Items" or cat == "Units") then
-                        for k, v in pairs(tbl) do
-                            if type(v) == "number" and v > 0 then
-                                table.insert(rewardParts, string.format("+%d %s", v, tostring(k)))
-                            elseif type(v) == "string" then
-                                table.insert(rewardParts, tostring(v))
-                            end
-                        end
-                    end
-                end
-            end
-            collectRewardPool(rewards)
-            collectRewardPool(starRewards)
-            if type(unitDrops) == "table" then
-                for _, u in ipairs(unitDrops) do
-                    if type(u) == "string" then
-                        table.insert(rewardParts, "+1 " .. u)
-                    elseif type(u) == "table" and u.Name then
-                        table.insert(rewardParts, "+1 " .. tostring(u.Name))
-                    end
-                end
-            end
-            local rewardText = (#rewardParts > 0) and table.concat(rewardParts, ", ") or (won and "25,000 Cursed Coin, 10 JJK Capsule" or "Checkpoint rewards")
-
             logLine(string.format("END GAME: %s | Wave %s | Time %.1fs | Run #%d (W:%d L:%d) | R:[%s] | A:[%s] | Units(%d): %s",
                 won and "VICTORY!" or "DEFEAT", tostring(w), sec, runNumber, winsCount, lossesCount,
                 rList, aList, #uSummary, table.concat(uSummary, " ")))
@@ -2925,39 +2916,147 @@ local function runMatch()
                 return (out:gsub("^,", ""))
             end
 
-            local function readCurrentBalanceText()
+            local function readProfileCurAndInv()
                 if not (DataAccessClient and type(DataAccessClient.GetAPI) == "function") then
-                    return nil
+                    return nil, nil
                 end
                 local okApi, api = pcall(function() return DataAccessClient:GetAPI() end)
                 if not (okApi and api and type(api.GetLocalProfileClass) == "function") then
-                    return nil
+                    return nil, nil
                 end
                 local okProf, prof = pcall(function() return api:GetLocalProfileClass() end)
                 if not (okProf and prof and type(prof.GetField) == "function") then
-                    return nil
+                    return nil, nil
                 end
                 local okCur, cur = pcall(function() return prof:GetField("Currencies") end)
                 local okInv, inv = pcall(function() return prof:GetField("Inventory") end)
                 cur = (okCur and type(cur) == "table") and cur or {}
                 inv = (okInv and type(inv) == "table") and inv or {}
-                local items = {}
-                if type(inv.Items) == "table" then
-                    for _, it in pairs(inv.Items) do
-                        if type(it) == "table" and type(it.Name) == "string" then
-                            items[it.Name] = (items[it.Name] or 0) + (tonumber(it.Count) or 1)
+                return cur, inv
+            end
+
+            local function buildRewardsAndBalance()
+                local cur, inv = readProfileCurAndInv()
+                -- If unitDrops contains newly awarded UUIDs, give DataAPIReplicator up to ~0.75s to sync Inventory.Units so Shiny flag is guaranteed accurate
+                if type(unitDrops) == "table" and #unitDrops > 0 then
+                    for _ = 1, 3 do
+                        local invUnits = (type(inv) == "table" and type(inv.Units) == "table") and inv.Units or nil
+                        local allResolved = (invUnits ~= nil)
+                        if allResolved then
+                            for _, u in ipairs(unitDrops) do
+                                if type(u) == "string" and not invUnits[u] then
+                                    allResolved = false
+                                    break
+                                end
+                            end
+                        end
+                        if allResolved then break end
+                        task.wait(0.25)
+                        cur, inv = readProfileCurAndInv()
+                    end
+                end
+
+                local rewardParts = {}
+                local shinyDrops = {}
+                local resolvedByName = {}
+                local invUnits = (type(inv) == "table" and type(inv.Units) == "table") and inv.Units or nil
+
+                if type(unitDrops) == "table" then
+                    for _, u in ipairs(unitDrops) do
+                        local uName, isShiny = nil, false
+                        if type(u) == "string" then
+                            local rec = invUnits and invUnits[u] or nil
+                            if type(rec) == "table" then
+                                uName = tostring(rec.UnitName or rec.Name or u)
+                                isShiny = (rec.Shiny == true or rec.IsShiny == true)
+                            else
+                                uName = u
+                            end
+                        elseif type(u) == "table" then
+                            uName = tostring(u.UnitName or u.Name or "")
+                            isShiny = (u.Shiny == true or u.IsShiny == true)
+                            if (not isShiny) and type(u.UUID) == "string" and invUnits and type(invUnits[u.UUID]) == "table" then
+                                local rec = invUnits[u.UUID]
+                                if uName == "" then uName = tostring(rec.UnitName or rec.Name or u.UUID) end
+                                isShiny = (rec.Shiny == true or rec.IsShiny == true)
+                            end
+                        end
+                        if uName and uName ~= "" then
+                            resolvedByName[uName] = (resolvedByName[uName] or 0) + 1
+                            if isShiny then
+                                table.insert(shinyDrops, "SHINY " .. uName)
+                                table.insert(rewardParts, "**SHINY +1 " .. uName .. "**")
+                            else
+                                table.insert(rewardParts, "+1 " .. uName)
+                            end
                         end
                     end
                 end
-                local cursedCoins = tonumber(cur["Cursed Coin"]) or 0
-                local jjkCapsules = tonumber(items["JJK Capsule"]) or 0
-                local gems = tonumber(cur["Gems"]) or 0
-                local traitCrystals = tonumber(items["TraitCrystal"]) or tonumber(items["Trait Crystal"]) or 0
-                local gold = tonumber(cur["Gold"]) or 0
-                return string.format(
-                    "Cursed Coins: **%s** · JJK Capsules: **%s**\nGems: **%s** · Trait Crystals: **%s** · Gold: **%s**",
-                    fmtInt(cursedCoins), fmtInt(jjkCapsules), fmtInt(gems), fmtInt(traitCrystals), fmtInt(gold)
-                )
+
+                local function collectRewardPool(pool)
+                    if type(pool) ~= "table" then return end
+                    for cat, tbl in pairs(pool) do
+                        if type(tbl) == "table" and (cat == "Currencies" or cat == "Items" or cat == "Units" or cat == "ShinyUnits") then
+                            for k, v in pairs(tbl) do
+                                local keyStr = tostring(k)
+                                if cat == "ShinyUnits" then
+                                    local cnt = (type(v) == "number" and v > 0) and v or 1
+                                    local rem = cnt
+                                    if resolvedByName[keyStr] and resolvedByName[keyStr] > 0 then
+                                        local used = math.min(rem, resolvedByName[keyStr])
+                                        resolvedByName[keyStr] = resolvedByName[keyStr] - used
+                                        rem = rem - used
+                                    end
+                                    if rem > 0 then
+                                        table.insert(shinyDrops, "SHINY " .. keyStr)
+                                        table.insert(rewardParts, string.format("**SHINY +%d %s**", rem, keyStr))
+                                    end
+                                elseif cat == "Units" then
+                                    local cnt = (type(v) == "number" and v > 0) and v or ((type(v) == "string") and 1 or 0)
+                                    local uKey = (type(v) == "string") and v or keyStr
+                                    if resolvedByName[uKey] and resolvedByName[uKey] > 0 then
+                                        local used = math.min(cnt, resolvedByName[uKey])
+                                        resolvedByName[uKey] = resolvedByName[uKey] - used
+                                        cnt = cnt - used
+                                    end
+                                    if cnt > 0 then
+                                        table.insert(rewardParts, string.format("+%d %s", cnt, uKey))
+                                    end
+                                elseif type(v) == "number" and v > 0 then
+                                    table.insert(rewardParts, string.format("+%d %s", v, keyStr))
+                                elseif type(v) == "string" then
+                                    table.insert(rewardParts, v)
+                                end
+                            end
+                        end
+                    end
+                end
+                collectRewardPool(rewards)
+                collectRewardPool(starRewards)
+
+                local rText = (#rewardParts > 0) and table.concat(rewardParts, ", ") or (won and "25,000 Cursed Coin, 10 JJK Capsule" or "Checkpoint rewards")
+
+                local bText = nil
+                if cur and inv then
+                    local items = {}
+                    if type(inv.Items) == "table" then
+                        for _, it in pairs(inv.Items) do
+                            if type(it) == "table" and type(it.Name) == "string" then
+                                items[it.Name] = (items[it.Name] or 0) + (tonumber(it.Count) or 1)
+                            end
+                        end
+                    end
+                    local cursedCoins = tonumber(cur["Cursed Coin"]) or 0
+                    local jjkCapsules = tonumber(items["JJK Capsule"]) or 0
+                    local gems = tonumber(cur["Gems"]) or 0
+                    local traitCrystals = tonumber(items["TraitCrystal"]) or tonumber(items["Trait Crystal"]) or 0
+                    local gold = tonumber(cur["Gold"]) or 0
+                    bText = string.format(
+                        "Cursed Coins: **%s** · JJK Capsules: **%s**\nGems: **%s** · Trait Crystals: **%s** · Gold: **%s**",
+                        fmtInt(cursedCoins), fmtInt(jjkCapsules), fmtInt(gems), fmtInt(traitCrystals), fmtInt(gold)
+                    )
+                end
+                return rText, bText, shinyDrops
             end
 
             -- Send Discord webhook report SYNCHRONOUSLY before voting Restart so 100% of webhooks deliver before any reset/teleport!
@@ -2975,12 +3074,24 @@ local function runMatch()
             local myRun = runNumber
 
             task.spawn(function()
-                -- Brief wait for DataAPIReplicator to sync newly awarded Cursed Coins & JJK Capsules
+                -- Brief wait for DataAPIReplicator to sync newly awarded Cursed Coins, JJK Capsules & unitDrops
                 task.wait(0.35)
-                local balText = readCurrentBalanceText() or "Unavailable"
+                local rewardText, balText, shinyDrops = buildRewardsAndBalance()
+                balText = balText or "Unavailable"
+                local hasShiny = (#shinyDrops > 0)
+                local pingContent = nil
+                if hasShiny then
+                    local g = (getgenv and getgenv()) or _G
+                    local ping = g and (g.adminAbusePing or g.AdminAbusePing)
+                    if ping == nil then ping = "@everyone" end
+                    local prefix = (type(ping) == "string" and ping ~= "") and (ping .. " ") or ""
+                    pingContent = string.format("%s**SHINY DROP:** %s on **%s**!", prefix, table.concat(shinyDrops, ", "), tostring(LocalPlayer.Name))
+                    logLine("!!! SHINY DROP DETECTED: " .. table.concat(shinyDrops, ", ") .. " !!!")
+                end
+                local baseTitle = won and ("Culling Games " .. snapDiff .. " — VICTORY") or ("Culling Games " .. snapDiff .. " — DEFEAT (W" .. tostring(w) .. ")")
                 pcall(sendDiscordWebhookSync, {
-                    title = won and ("Culling Games " .. snapDiff .. " — VICTORY") or ("Culling Games " .. snapDiff .. " — DEFEAT (W" .. tostring(w) .. ")"),
-                    color = won and 3066993 or 15158332,
+                    title = hasShiny and ("SHINY DROP!! " .. baseTitle) or baseTitle,
+                    color = hasShiny and 16766720 or (won and 3066993 or 15158332),
                     fields = {
                         { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                         { name = "Wave / Time", value = string.format("W%s/%d · %s · HP %d", tostring(w), snapMaxW, timeStr, endHp), inline = true },
@@ -2990,9 +3101,9 @@ local function runMatch()
                         { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
                         { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
                     },
-                    footer = { text = (snapMaxW <= 35 and "CG Hard Auto v5.7" or "CG Extreme Auto v5.7") .. string.format(" · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
+                    footer = { text = (snapMaxW <= 35 and "CG Hard Auto v5.8" or "CG Extreme Auto v5.8") .. string.format(" · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
                     timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                })
+                }, pingContent)
                 if runNumber ~= myRun then return end
                 webhookSentForRun = true
 
