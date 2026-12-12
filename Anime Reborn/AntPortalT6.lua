@@ -1,5 +1,5 @@
 -- ============================================================================
--- ANIME REBORN — RUINED ANT CAVE T6 PORTAL LOOPER + VICTORY & T7 WEBHOOK (v1.2)
+-- ANIME REBORN — RUINED ANT CAVE T6 PORTAL LOOPER + POLOSKAHUB WEBHOOK (v1.3)
 -- Designed to run alongside your own in-game macro (ZERO unit/macro interference!)
 --
 -- What it does:
@@ -11,18 +11,22 @@
 --      Solid black screen + Set3dRenderingEnabled(false) with silent 10-frame
 --      GC-flush pulse every 8s (prevents GPU/geometry RAM leak) + AssetWarmupOff +
 --      Workspace VFX/Lighting/Terrain/ViewportFrame stripper. Toggleable live in HUD!
---   4. ENDGAME + VICTORY & TIER 7 WEBHOOK: Sends a Discord embed on every
---      Victory (default ON) with portal/challenge, time, HP, stars, XP, full
---      rewards (resolving unitDrops UUIDs for Beru/Shiny) & balance. Detects
---      T7_RuinedAntCavePortal drops via both EndGame rewards AND Inventory.Items
---      UUID diffing (extracting exact Challenge / Buff / Debuff rolls) with ping.
+--   4. POLOSKAHUB-STYLE DISCORD WEBHOOK: Sends a clean vertical embed on every
+--      Victory (default ON) with Balances, Rewards (+total owned in [brackets] &
+--      Player EXP), Units / Equipment (Beru / Shiny / T7 Portal rolls), Match stats
+--      (Time, Damage, Kills, Macro, Session), spoiler-protected Player level/XP,
+--      and equipped Units. Detects T7_RuinedAntCavePortal via EndGame & Inventory
+--      UUID diffing with ping.
 --   5. NEXT PORTAL LOOP: Votes GameFinish -> "Next", intercepts ChooseItem,
 --      selects your next best T6_RuinedAntCavePortal (STRICTLY NEVER T7!),
 --      and loops seamlessly. Falls back to LobbyTeleport on defeat or timeout.
 --
 -- Usage:
 --   getgenv().webhook = "https://discord.com/api/webhooks/..."
+--   getgenv().discordUserId = ""          -- optional Discord User ID for <@ID> ping (empty = getgenv().ping / @everyone)
 --   getgenv().ping = "@everyone"          -- "" to disable ping (T7 / Shiny)
+--   getgenv().hidePlayer = true           -- true = ||Username|| spoiler in webhook (default: true)
+--   getgenv().macroName = "manual"        -- label shown in Match stats -> Macro (default: "manual")
 --   getgenv().webhookOnVictory = true     -- send Discord summary on every Victory (default: true)
 --   getgenv().webhookOnDefeat = false     -- also send Discord summary on Defeat
 --   getgenv().webhookEveryRun = false     -- true = send on both Victory & Defeat
@@ -135,6 +139,7 @@ local CONFIG = {
     WebhookOnDefeat   = readBoolOpt({ "webhookOnDefeat", "WebhookOnDefeat", "webhookDefeat", "WebhookDefeat" }, false),
     WebhookOnBeru     = readBoolOpt({ "webhookOnBeru", "WebhookOnBeru" }, true),
     WebhookEveryRun   = readBoolOpt({ "webhookEveryRun", "WebhookEveryRun" }, false),
+    HidePlayer        = readBoolOpt({ "hidePlayer", "HidePlayer", "spoilerPlayer", "SpoilerPlayer" }, true),
     AllowLowerTiers   = readBoolOpt({ "allowLowerTiers", "AllowLowerTiers" }, false),
     SkipLocked        = readBoolOpt({ "skipLocked", "SkipLocked" }, false),
     Disable3DRender   = disable3dInit,
@@ -221,12 +226,20 @@ end
 
 local function fmtInt(n)
     local num = math.floor(tonumber(n) or 0)
-    local s = tostring(num)
+    local sign = num < 0 and "-" or ""
+    local s = tostring(math.abs(num))
     local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
     if out:sub(1, 1) == "," then
         out = out:sub(2)
     end
-    return out
+    return sign .. out
+end
+
+local function truncateField(value, limit)
+    local s = tostring(value or "")
+    local maxLen = tonumber(limit) or 1024
+    if #s <= maxLen then return s end
+    return s:sub(1, math.max(1, maxLen - 3)) .. "..."
 end
 
 local function fmtDuration(sec)
@@ -299,14 +312,30 @@ end
 
 local function getPingText()
     local g = (getgenv and getgenv()) or _G
+    local uidRaw = g and (g.discordUserId or g.DiscordUserId or g.webhookDiscordUserId)
+    if type(uidRaw) == "string" or type(uidRaw) == "number" then
+        local uid = tostring(uidRaw):match("(%d+)")
+        if uid and #uid >= 15 then
+            return "<@" .. uid .. ">", { users = { uid } }
+        end
+    end
     local p = g and (g.ping or g.Ping or g.tier7Ping or g.Tier7Ping)
     if p == nil then
-        return "@everyone"
+        return "@everyone", { parse = { "everyone" } }
     end
     if type(p) == "string" then
-        return p
+        local trimmed = p:match("^%s*(.-)%s*$") or ""
+        if trimmed == "" then return "", nil end
+        local uid = trimmed:match("^<@!?([0-9]+)>$")
+        if uid then
+            return "<@" .. uid .. ">", { users = { uid } }
+        end
+        if trimmed == "@everyone" or trimmed == "@here" then
+            return trimmed, { parse = { "everyone" } }
+        end
+        return trimmed, nil
     end
-    return ""
+    return "", nil
 end
 
 local function getHttpRequestFn()
@@ -318,7 +347,7 @@ local function getHttpRequestFn()
     return nil
 end
 
-local function sendDiscordWebhookSync(embed, contentText, preferTier7)
+local function sendDiscordWebhookSync(embed, contentText, preferTier7, allowedMentions)
     local url = getWebhookUrl(preferTier7)
     if not url then return false, "no_url" end
     local reqFn = getHttpRequestFn()
@@ -328,11 +357,14 @@ local function sendDiscordWebhookSync(embed, contentText, preferTier7)
     end
 
     local payload = {
-        username = preferTier7 and "Ant Cave T6/T7 Alert" or "Ant Cave T6 Looper",
+        username = "PoloskaHub",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
         payload.content = contentText
+        if type(allowedMentions) == "table" then
+            payload.allowed_mentions = allowedMentions
+        end
     end
 
     local okEnc, body = pcall(HttpService.JSONEncode, HttpService, payload)
@@ -837,80 +869,248 @@ local function pickBestPortalUUID(prof, filterTbl)
     return nil, nil, 0
 end
 
-local function buildBalanceText(prof)
+local function getOwnedCounts(prof)
     prof = prof or getLocalProfile()
-    if not prof then return "Unavailable" end
+    local curMap, itemMap = {}, {}
+    if not prof then return curMap, itemMap end
     local okC, cur = pcall(function() return prof:GetField("Currencies") end)
+    if okC and type(cur) == "table" then
+        for k, v in pairs(cur) do
+            local n = tonumber(v)
+            if n then curMap[tostring(k)] = n end
+        end
+    end
     local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-    local gems = (okC and type(cur) == "table" and tonumber(cur.Gems)) or 0
-    local gold = (okC and type(cur) == "table" and tonumber(cur.Gold)) or 0
-    local crystals, traitCrystals, t6Count, t7Count = 0, 0, 0, 0
     if okI and type(inv) == "table" and type(inv.Items) == "table" then
         for _, it in pairs(inv.Items) do
             if type(it) == "table" and type(it.Name) == "string" then
-                local cnt = math.max(1, tonumber(it.Count) or 1)
-                if it.Name == TARGET_T6_NAME then
-                    t6Count = t6Count + cnt
-                elseif it.Name == TARGET_T7_NAME then
-                    t7Count = t7Count + cnt
-                elseif it.Name == "Crystals" then
-                    crystals = crystals + cnt
-                elseif it.Name == "TraitCrystal" or it.Name == "Trait Crystal" then
-                    traitCrystals = traitCrystals + cnt
-                end
+                itemMap[it.Name] = (itemMap[it.Name] or 0) + math.max(1, tonumber(it.Count) or 1)
             end
         end
     end
+    return curMap, itemMap
+end
+
+local function buildBalancesText(prof)
+    local curMap, itemMap = getOwnedCounts(prof)
+    local lines = {}
+    local t7Count = itemMap[TARGET_T7_NAME] or 0
+    local t6Count = itemMap[TARGET_T6_NAME] or 0
+    table.insert(lines, "T7 Portal: " .. fmtInt(t7Count))
+    table.insert(lines, "T6 Portal: " .. fmtInt(t6Count))
+    if curMap.Gems ~= nil then
+        table.insert(lines, "Gems: " .. fmtInt(curMap.Gems))
+    end
+    if curMap.Gold ~= nil then
+        table.insert(lines, "Gold: " .. fmtInt(curMap.Gold))
+    end
+    local traitCrystals = itemMap.TraitCrystal or itemMap["Trait Crystal"]
+    if traitCrystals and traitCrystals > 0 then
+        table.insert(lines, "Trait Crystal: " .. fmtInt(traitCrystals))
+    end
+    local crystals = itemMap.Crystals
+    if crystals and crystals > 0 then
+        table.insert(lines, "Crystals: " .. fmtInt(crystals))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function calcRequiredPlayerXp(level)
+    local lvl = math.max(0, math.floor(tonumber(level) or 0))
+    local libs = ReplicatedStorage:FindFirstChild("Libs")
+    local gf = safeRequire(libs and libs:FindFirstChild("GameFunctions"))
+    if type(gf) == "table" and type(gf.CalculateEXPFromLevel) == "function" then
+        local ok, req = pcall(gf.CalculateEXPFromLevel, gf, lvl)
+        if ok and type(req) == "number" and req > 0 then
+            return math.floor(req + 0.5)
+        end
+    end
+    return math.floor(((lvl + 1) ^ 2) / 10 + 70 + 0.5)
+end
+
+local function buildPlayerText(prof)
+    prof = prof or getLocalProfile()
+    local lvl, curXp = nil, nil
+    if prof then
+        local okL, lv = pcall(function() return prof:GetField("Level") end)
+        local okX, xv = pcall(function() return prof:GetField("XP") end)
+        if okL and tonumber(lv) then lvl = math.floor(tonumber(lv)) end
+        if okX and tonumber(xv) then curXp = math.floor(tonumber(xv)) end
+    end
+    local namePart = CONFIG.HidePlayer
+        and ("||" .. tostring(LocalPlayer.Name) .. "||")
+        or tostring(LocalPlayer.Name)
+    local reqXp = lvl and calcRequiredPlayerXp(lvl) or nil
     return string.format(
-        "T7 Portals: **%d** · T6 Portals: **%d**\nGems: **%s** · Crystals: **%s** · Trait Crystals: **%s** · Gold: **%s**",
-        t7Count, t6Count, fmtInt(gems), fmtInt(crystals), fmtInt(traitCrystals), fmtInt(gold)
+        "%s - %s level [%s/%s XP]",
+        namePart,
+        lvl and tostring(lvl) or "?",
+        curXp and fmtInt(curXp) or "?",
+        reqXp and fmtInt(reqXp) or "?"
     )
+end
+
+local function buildEquippedUnitsText(prof)
+    prof = prof or getLocalProfile()
+    if not prof then return "No equipped unit data" end
+    local okSb, sb = pcall(function() return prof:GetField("Slotbar") end)
+    if not (okSb and type(sb) == "table") then return "No equipped unit data" end
+    local invUnits = nil
+    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
+    if okI and type(inv) == "table" and type(inv.Units) == "table" then
+        invUnits = inv.Units
+    end
+    local lines = {}
+    for slotIdx = 1, 6 do
+        local entry = sb["Slot" .. tostring(slotIdx)] or sb[slotIdx]
+        if type(entry) == "table" and type(entry.UnitName) == "string" and entry.UnitName ~= "" then
+            local liveRec = (type(entry.UUID) == "string" and invUnits and type(invUnits[entry.UUID]) == "table")
+                and invUnits[entry.UUID] or entry
+            local lvl = tonumber(liveRec.Level) or tonumber(entry.Level) or 1
+            local trait = (type(liveRec.Trait) == "string" and liveRec.Trait ~= "") and liveRec.Trait
+                or ((type(entry.Trait) == "string" and entry.Trait ~= "") and entry.Trait or nil)
+            local isShiny = (liveRec.Shiny == true or liveRec.IsShiny == true or entry.Shiny == true)
+            local label = (isShiny and "★ " or "") .. entry.UnitName
+            if trait then
+                table.insert(lines, string.format("%s: Lv. %d [%s]", label, math.floor(lvl), trait))
+            else
+                table.insert(lines, string.format("%s: Lv. %d", label, math.floor(lvl)))
+            end
+        end
+    end
+    if #lines == 0 then return "No equipped unit data" end
+    return table.concat(lines, "\n")
+end
+
+local function readMatchDamageAndKills()
+    local dmg, kills = nil, nil
+    local ns = LocalPlayer:FindFirstChild("notSavable")
+    if ns then
+        local dObj = ns:FindFirstChild("damage")
+        if dObj and dObj:IsA("ValueBase") and tonumber(dObj.Value) then
+            dmg = math.max(0, math.floor(tonumber(dObj.Value)))
+        end
+        local kObj = ns:FindFirstChild("kills")
+        if kObj and kObj:IsA("ValueBase") and tonumber(kObj.Value) then
+            kills = math.max(0, math.floor(tonumber(kObj.Value)))
+        end
+    end
+    if dmg == nil or kills == nil then
+        local sumD, sumK = 0, 0
+        local placedFolder = workspace:FindFirstChild("UnitsPlaced")
+        if placedFolder then
+            for _, u in ipairs(placedFolder:GetChildren()) do
+                local cfg = u:FindFirstChild("configuration")
+                local owner = cfg and cfg:FindFirstChild("Owner")
+                local isMine = false
+                if owner then
+                    if owner:IsA("StringValue") then
+                        isMine = (owner.Value == LocalPlayer.Name)
+                    elseif owner:IsA("ObjectValue") then
+                        isMine = (owner.Value == LocalPlayer)
+                    end
+                end
+                if isMine then
+                    local td = cfg and cfg:FindFirstChild("TotalDamage")
+                    if td and td:IsA("ValueBase") and tonumber(td.Value) then
+                        sumD = sumD + math.max(0, math.floor(tonumber(td.Value)))
+                    end
+                    local tk = tonumber(u:GetAttribute("Eliminations")) or tonumber(u:GetAttribute("Takedowns")) or 0
+                    sumK = sumK + math.max(0, math.floor(tk))
+                end
+            end
+        end
+        if dmg == nil then dmg = sumD end
+        if kills == nil then kills = sumK end
+    end
+    return dmg or 0, kills or 0
+end
+
+local function getMacroLabel()
+    local g = (getgenv and getgenv()) or _G
+    local custom = g and (g.macroName or g.MacroName or g.macro)
+    if type(custom) == "string" and custom ~= "" then
+        return custom
+    end
+    return "manual"
+end
+
+local function buildPoloskaMatchEmbed(opts)
+    opts = opts or {}
+    local prof = opts.prof or getLocalProfile()
+    local fields = {}
+
+    local balText = buildBalancesText(prof)
+    if balText ~= "" then
+        table.insert(fields, { name = "Balances", value = truncateField(balText, 1024), inline = false })
+    end
+
+    local rewText = (type(opts.rewardsText) == "string" and opts.rewardsText ~= "")
+        and opts.rewardsText or "No rewards reported"
+    table.insert(fields, { name = "Rewards", value = truncateField(rewText, 1024), inline = false })
+
+    local dropsText = (type(opts.dropsText) == "string" and opts.dropsText ~= "")
+        and opts.dropsText or "None"
+    table.insert(fields, { name = "Units / Equipment", value = truncateField(dropsText, 1024), inline = false })
+
+    if type(opts.statsText) == "string" and opts.statsText ~= "" then
+        table.insert(fields, { name = "Match stats", value = truncateField(opts.statsText, 1024), inline = false })
+    end
+
+    table.insert(fields, { name = "Player", value = truncateField(buildPlayerText(prof), 1024), inline = false })
+
+    local unitsText = buildEquippedUnitsText(prof)
+    if unitsText ~= "" then
+        table.insert(fields, { name = "Units", value = truncateField(unitsText, 1024), inline = false })
+    end
+
+    return {
+        title = opts.title or "VICTORY - Anime Reborn",
+        description = opts.description or "**Ruined Ant Cave** - T6 Portal - Challenge: None",
+        color = opts.color or 0x57F287,
+        fields = fields,
+        footer = { text = "PoloskaHub" },
+    }
 end
 
 local function sendTier7DropWebhookSync(newT7List, dropCount, meta)
     if not CONFIG.WebhookOnTier7 then return false end
     meta = meta or {}
-    local prof = getLocalProfile()
-    local t6Count, t7Count = getInventoryPortalCounts(prof)
-    local rollsLines = {}
+    local prof = meta.prof or getLocalProfile()
+    local _, t7Count = getInventoryPortalCounts(prof)
+
+    local dropLines = {}
     if type(newT7List) == "table" and #newT7List > 0 then
-        for idx, rec in ipairs(newT7List) do
-            table.insert(rollsLines, string.format("#%d — %s", idx, formatPortalExtra(rec.extra)))
+        for _, rec in ipairs(newT7List) do
+            table.insert(dropLines, "**Portal: T7 Ruined Ant Cave Portal**\n" .. formatPortalExtra(rec.extra))
         end
     else
-        table.insert(rollsLines, "Portal added to inventory (syncing ExtraData)")
+        local actualDrops = math.max(tonumber(dropCount) or 1, 1)
+        table.insert(dropLines, string.format("**Portal: T7 Ruined Ant Cave Portal x%d**", actualDrops))
+    end
+    if type(meta.dropsText) == "string" and meta.dropsText ~= "" and meta.dropsText ~= "None" then
+        table.insert(dropLines, meta.dropsText)
     end
 
+    local ping, allowedMentions = getPingText()
     local actualDrops = math.max(tonumber(dropCount) or 0, type(newT7List) == "table" and #newT7List or 0, 1)
-    local fields = {
-        { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-        { name = "T7 Dropped / Total", value = string.format("+%d (Total T7: **%d** | T6 Left: **%d**)", actualDrops, t7Count, t6Count), inline = true },
-    }
-    if meta.waveText then
-        table.insert(fields, { name = "Run Info", value = meta.waveText, inline = true })
-    end
-    table.insert(fields, { name = "Tier 7 Portal Rolls", value = table.concat(rollsLines, "\n"), inline = false })
-    if meta.rewardsText and meta.rewardsText ~= "" then
-        table.insert(fields, { name = "All Run Rewards", value = meta.rewardsText, inline = false })
-    end
-    table.insert(fields, { name = "Inventory / Balance", value = buildBalanceText(prof), inline = false })
+    local contentText = (ping ~= "")
+        and string.format("%s **TIER 7 PORTAL DROPPED (+%d)** (Total T7: **%d**)", ping, actualDrops, t7Count)
+        or nil
 
-    local ping = getPingText()
-    local prefix = (ping ~= "") and (ping .. " ") or ""
-    local contentText = string.format(
-        "%s**TIER 7 RUINED ANT CAVE PORTAL DROPPED (+%d)** on **%s**! (Total T7: **%d**)",
-        prefix, actualDrops, tostring(LocalPlayer.Name), t7Count
-    )
-
-    local embed = {
-        title = "TIER 7 RUINED ANT CAVE PORTAL DROPPED!",
+    local embed = buildPoloskaMatchEmbed({
+        prof = prof,
+        title = meta.title or "TIER 7 DROP! - Anime Reborn",
+        description = meta.description or "**Ruined Ant Cave** - T6 Portal",
         color = 16766720, -- Gold
-        fields = fields,
-        footer = { text = string.format("Ant Cave T6 Looper · Session T7: %d · W:%d / L:%d", sessionT7Drops, sessionWins, sessionLosses) },
-        timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-    }
+        rewardsText = (type(meta.rewardsText) == "string" and meta.rewardsText ~= "")
+            and meta.rewardsText
+            or string.format("**+%d T7 Ruined Ant Cave Portal [%s]**", actualDrops, fmtInt(t7Count)),
+        dropsText = table.concat(dropLines, "\n"),
+        statsText = meta.statsText,
+    })
 
-    local ok, reason = sendDiscordWebhookSync(embed, contentText, true)
+    local ok, reason = sendDiscordWebhookSync(embed, contentText, true, allowedMentions)
     logLine("Tier 7 Discord webhook -> " .. (ok and "SENT!" or ("FAILED: " .. tostring(reason))))
     return ok
 end
@@ -1124,18 +1324,17 @@ local function buildHud(modeLabel)
         testWhBtn.Text = "SENDING..."
         task.spawn(function()
             local prof = getLocalProfile()
-            local t6c, t7c = getInventoryPortalCounts(prof)
+            local testFields = {
+                { name = "Balances", value = truncateField(buildBalancesText(prof), 1024), inline = false },
+                { name = "Player", value = truncateField(buildPlayerText(prof), 1024), inline = false },
+                { name = "Units", value = truncateField(buildEquippedUnitsText(prof), 1024), inline = false },
+            }
             local ok, reason = sendDiscordWebhookSync({
-                title = "TEST: ANT PORTAL T6 VICTORY & T7 WEBHOOK OK",
-                color = 3066993,
-                description = "Webhook connection verified. Sends summary on every **Victory** and pings on **T7_RuinedAntCavePortal** / **Shiny** drops.",
-                fields = {
-                    { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-                    { name = "Portals", value = string.format("T6: **%d** | T7: **%d**", t6c, t7c), inline = true },
-                    { name = "Victory WH / Ping", value = string.format("Victory: **%s** · Ping: %s", CONFIG.WebhookOnVictory and "ON" or "OFF", getPingText() ~= "" and getPingText() or "(disabled)"), inline = true },
-                },
-                footer = { text = "Ant Cave T6 Looper v1.1 · Test" },
-                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                title = "Webhook test - Anime Reborn",
+                description = "Connection successful. Victory results and Tier 7 / Shiny drop alerts are enabled.",
+                color = 0x57F287,
+                fields = testFields,
+                footer = { text = "PoloskaHub" },
             }, nil, false)
             if alive and testWhBtn and testWhBtn.Parent then
                 testWhBtn.Text = ok and "SENT OK!" or "FAILED!"
@@ -1394,12 +1593,13 @@ local function formatPortalDisplayName(portalKey)
     return formatItemDisplayName(keyStr)
 end
 
-local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
-    local parts = {}
+local function parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, prof)
+    local dropLines = {}
     local t7RewardCount = 0
     local beruDrops = {}
     local shinyDrops = {}
 
+    local curMap, itemMap = getOwnedCounts(prof)
     local invUnits = nil
     if prof then
         local okI, inv = pcall(function() return prof:GetField("Inventory") end)
@@ -1443,9 +1643,9 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
                 local suffix = traitStr and (" [" .. traitStr .. "]") or ""
                 if isShiny then
                     table.insert(shinyDrops, "SHINY " .. uName .. suffix)
-                    table.insert(parts, "**SHINY +1 " .. uName .. suffix .. "**")
+                    table.insert(dropLines, "**SHINY Unit: " .. uName .. suffix .. "**")
                 else
-                    table.insert(parts, "+1 " .. uName .. suffix)
+                    table.insert(dropLines, "Unit: " .. uName .. suffix)
                 end
                 if string.find(string.lower(uName), "beru", 1, true) then
                     table.insert(beruDrops, isShiny and ("SHINY " .. uName .. suffix) or (uName .. suffix))
@@ -1456,7 +1656,7 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
 
     local currencyTotals = {}
     local itemTotals = {}
-    local extraParts = {}
+    local extraRewardLines = {}
 
     local function collectPool(pool)
         if type(pool) ~= "table" then return end
@@ -1474,7 +1674,7 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
                             end
                             itemTotals[keyStr] = (itemTotals[keyStr] or 0) + cnt
                         elseif type(v) == "string" and v ~= "" then
-                            table.insert(extraParts, v)
+                            table.insert(extraRewardLines, v)
                         end
                     elseif cat == "Currencies" then
                         local cnt = tonumber(v)
@@ -1491,7 +1691,8 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
                         end
                         if rem > 0 then
                             table.insert(shinyDrops, "SHINY " .. keyStr)
-                            table.insert(extraParts, string.format("**SHINY +%d %s**", rem, keyStr))
+                            local mult = rem > 1 and (" x" .. fmtInt(rem)) or ""
+                            table.insert(dropLines, "**SHINY Unit: " .. keyStr .. mult .. "**")
                             if string.find(string.lower(keyStr), "beru", 1, true) then
                                 table.insert(beruDrops, "SHINY " .. keyStr)
                             end
@@ -1505,7 +1706,8 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
                             cnt = cnt - used
                         end
                         if cnt > 0 then
-                            table.insert(extraParts, string.format("+%d %s", cnt, uKey))
+                            local mult = cnt > 1 and (" x" .. fmtInt(cnt)) or ""
+                            table.insert(dropLines, "Unit: " .. uKey .. mult)
                             if string.find(string.lower(uKey), "beru", 1, true) then
                                 table.insert(beruDrops, uKey)
                             end
@@ -1519,37 +1721,65 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
     collectPool(rewards)
     collectPool(starRewards)
 
-    local ordered = {}
-    if t7RewardCount > 0 then
-        table.insert(ordered, string.format("**+%d %s**", t7RewardCount, formatItemDisplayName(TARGET_T7_NAME)))
-    end
-    for _, s in ipairs(parts) do table.insert(ordered, s) end
-    for _, s in ipairs(extraParts) do table.insert(ordered, s) end
+    local rewardLines = {}
 
-    local curKeys = {}
-    for k in pairs(currencyTotals) do table.insert(curKeys, k) end
-    table.sort(curKeys)
-    for _, k in ipairs(curKeys) do
-        table.insert(ordered, string.format("+%s %s", fmtInt(currencyTotals[k]), k))
+    -- Priority currencies first (Gems, Gold, then any others sorted)
+    local curOrder = { "Gems", "Gold" }
+    local seenCur = {}
+    local function pushCurrency(k)
+        local amt = currencyTotals[k]
+        if not amt or amt <= 0 or seenCur[k] then return end
+        seenCur[k] = true
+        local owned = curMap[k]
+        local suffix = owned and (" **[" .. fmtInt(owned) .. "]**") or ""
+        table.insert(rewardLines, string.format("+%s %s%s", fmtInt(amt), k, suffix))
+    end
+    for _, k in ipairs(curOrder) do pushCurrency(k) end
+    local restCur = {}
+    for k in pairs(currencyTotals) do
+        if not seenCur[k] then table.insert(restCur, k) end
+    end
+    table.sort(restCur)
+    for _, k in ipairs(restCur) do pushCurrency(k) end
+
+    -- Player EXP line right after currencies (matches PoloskaHub layout)
+    local xpNum = math.floor(tonumber(xpGain) or 0)
+    if xpNum > 0 then
+        table.insert(rewardLines, string.format("+%s Player EXP", fmtInt(xpNum)))
     end
 
+    -- Item rewards (T7 Portal first, then T6 Portal, Dream Key, Trait Crystal, then rest sorted)
+    local itemPriority = {
+        [TARGET_T7_NAME] = 1,
+        [TARGET_T6_NAME] = 2,
+        ["DreamKey"] = 3,
+        ["TraitCrystal"] = 4,
+    }
     local itKeys = {}
-    for k in pairs(itemTotals) do
-        if k ~= TARGET_T7_NAME then
-            table.insert(itKeys, k)
-        end
-    end
-    table.sort(itKeys)
+    for k in pairs(itemTotals) do table.insert(itKeys, k) end
+    table.sort(itKeys, function(a, b)
+        local pa = itemPriority[a] or 50
+        local pb = itemPriority[b] or 50
+        if pa ~= pb then return pa < pb end
+        return a < b
+    end)
     for _, k in ipairs(itKeys) do
         local disp = formatItemDisplayName(k)
-        if k == "DreamKey" then
-            table.insert(ordered, string.format("**+%s %s**", fmtInt(itemTotals[k]), disp))
+        local owned = itemMap[k] or itemMap[disp]
+        local suffix = owned and (" **[" .. fmtInt(owned) .. "]**") or ""
+        if k == TARGET_T7_NAME or k == "DreamKey" then
+            table.insert(rewardLines, string.format("**+%s %s**%s", fmtInt(itemTotals[k]), disp, suffix))
         else
-            table.insert(ordered, string.format("+%s %s", fmtInt(itemTotals[k]), disp))
+            table.insert(rewardLines, string.format("+%s %s%s", fmtInt(itemTotals[k]), disp, suffix))
         end
     end
+    for _, s in ipairs(extraRewardLines) do
+        table.insert(rewardLines, s)
+    end
 
-    return table.concat(ordered, ", "), t7RewardCount, beruDrops, shinyDrops
+    local rewardsText = (#rewardLines > 0) and table.concat(rewardLines, "\n") or "No rewards reported"
+    local dropsText = (#dropLines > 0) and table.concat(dropLines, "\n") or "None"
+    return rewardsText, dropsText, t7RewardCount, beruDrops, shinyDrops
 end
 
 local function hideQuickItemInventoryUI()
@@ -1741,10 +1971,11 @@ local function runMatchLoop()
             local starCount = tonumber(stars) or 0
             local xpGain = tonumber(xp) or 0
             local isWin = (won == true)
+            local matchDmg, matchKills = readMatchDamageAndKills()
 
             logLine(string.format(
-                "EndGame: %s | %s | W%d/%d | %s | HP %d/%d | Stars=%d | Challenge: %s",
-                isWin and "VICTORY" or "DEFEAT", portalLabel, waveNow, maxWaves, fmtDuration(durSec), baseHp, baseMaxHp, starCount, challengeStr
+                "EndGame: %s | %s | W%d/%d | %s | DMG %s | Kills %s | HP %d/%d | Stars=%d | Challenge: %s",
+                isWin and "VICTORY" or "DEFEAT", portalLabel, waveNow, maxWaves, fmtDuration(durSec), fmtInt(matchDmg), fmtInt(matchKills), baseHp, baseMaxHp, starCount, challengeStr
             ))
 
             task.spawn(function()
@@ -1773,7 +2004,7 @@ local function runMatchLoop()
                         end
                     end
 
-                    local rewardsText, t7RewardCount, beruDrops, shinyDrops = parseEndGameRewards(rewards, starRewards, unitDrops, p)
+                    local rewardsText, dropsText, t7RewardCount, beruDrops, shinyDrops = parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, p)
                     local newT7List, t6Count, t7Count = scanNewT7Portals(p)
 
                     -- If rewards reported a T7 drop but Inventory.Items hasn't replicated the UUID yet, poll up to 2.2s
@@ -1788,10 +2019,22 @@ local function runMatchLoop()
 
                     local totalNewT7 = math.max(t7RewardCount, #newT7List)
                     local wrPct = math.floor((sessionWins / math.max(1, sessionWins + sessionLosses)) * 100 + 0.5)
-                    local waveText = string.format(
-                        "%s · W%d/%d · %s · HP %d/%d\nChallenge: %s",
-                        isWin and "VICTORY" or "DEFEAT", waveNow, maxWaves, fmtDuration(durSec), baseHp, baseMaxHp, challengeStr
+                    local outcomeWord = isWin and "VICTORY" or "DEFEAT"
+                    local matchDesc = string.format(
+                        "**%s** - %s - Wave %d/%d - %s",
+                        mapName,
+                        portalLabel,
+                        waveNow,
+                        maxWaves,
+                        challengeStr ~= "None" and ("Challenge: " .. challengeStr) or "Normal"
                     )
+                    local statsText = table.concat({
+                        "Time: **" .. fmtDuration(durSec) .. "**",
+                        "Damage: **" .. fmtInt(matchDmg) .. "**",
+                        "Kills: **" .. fmtInt(matchKills) .. "**",
+                        "Macro: `" .. getMacroLabel() .. "`",
+                        string.format("Session: **%dW / %dL (%d%%)**", sessionWins, sessionLosses, wrPct),
+                    }, "\n")
 
                     local mainUrl = getWebhookUrl(false)
                     local t7Url = getWebhookUrl(true)
@@ -1806,8 +2049,12 @@ local function runMatchLoop()
                             string.format("Total T7: %d | T6 Left: %d\nSending Discord webhook...", t7Count, t6Count)
                         )
                         sendTier7DropWebhookSync(newT7List, totalNewT7, {
-                            waveText = waveText,
+                            prof = p,
+                            title = string.format("TIER 7 DROP! %s - Anime Reborn", outcomeWord),
+                            description = matchDesc,
                             rewardsText = rewardsText,
+                            dropsText = dropsText,
+                            statsText = statsText,
                         })
                         if not distinctT7Hook then
                             sentToMainChannel = true
@@ -1832,45 +2079,38 @@ local function runMatchLoop()
                     local wantSpecialWH = hasShiny or (CONFIG.WebhookOnBeru and hasBeru)
 
                     if (not sentToMainChannel) and (wantVictoryWH or wantDefeatWH or wantSpecialWH) then
-                        local title, color, contentText
-                        local ping = getPingText()
-                        local prefix = (ping ~= "") and (ping .. " ") or ""
+                        local title, color, contentText, allowedMentions
+                        local ping, pingAllowed = getPingText()
 
                         if hasShiny then
-                            title = string.format("SHINY DROP! %s — %s", portalLabel, isWin and "VICTORY" or "DEFEAT")
+                            title = string.format("SHINY DROP! %s - Anime Reborn", outcomeWord)
                             color = 16766720 -- Gold
-                            contentText = prefix .. "**SHINY DROP:** " .. table.concat(shinyDrops, ", ") .. " on **" .. tostring(LocalPlayer.Name) .. "**!"
+                            if ping ~= "" then
+                                contentText = ping .. " **SHINY DROP:** " .. table.concat(shinyDrops, ", ")
+                                allowedMentions = pingAllowed
+                            end
                         elseif CONFIG.WebhookOnBeru and hasBeru then
-                            title = string.format("BERU DROPPED! %s — %s", portalLabel, isWin and "VICTORY" or "DEFEAT")
+                            title = string.format("BERU DROP! %s - Anime Reborn", outcomeWord)
                             color = 10181046 -- Purple
-                            contentText = "**BERU DROP:** " .. table.concat(beruDrops, ", ") .. " on **" .. tostring(LocalPlayer.Name) .. "**!"
                         elseif isWin then
-                            title = string.format("%s — VICTORY", portalLabel)
-                            color = 3066993 -- Emerald Green
-                            contentText = nil
+                            title = "VICTORY - Anime Reborn"
+                            color = 0x57F287 -- PoloskaHub Emerald Green
                         else
-                            title = string.format("%s — DEFEAT (W%d)", portalLabel, waveNow)
-                            color = 15158332 -- Red
-                            contentText = nil
+                            title = "DEFEAT - Anime Reborn"
+                            color = 0xED4245 -- PoloskaHub Red
                         end
 
-                        local okWh, reasonWh = sendDiscordWebhookSync({
+                        local embed = buildPoloskaMatchEmbed({
+                            prof = p,
                             title = title,
+                            description = matchDesc,
                             color = color,
-                            fields = {
-                                { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-                                { name = "Wave / Time", value = string.format("W%d/%d · %s · HP %d/%d", waveNow, maxWaves, fmtDuration(durSec), baseHp, baseMaxHp), inline = true },
-                                { name = "Session", value = string.format("W:%d / L:%d (%d%%) · #%d", sessionWins, sessionLosses, wrPct, sessionRuns), inline = true },
-                                { name = "Portal", value = string.format("Map: **%s**\nChallenge: **%s**", mapName, challengeStr), inline = true },
-                                { name = "Stars / XP", value = string.format("%d★ · +%s XP", starCount, fmtInt(xpGain)), inline = true },
-                                { name = "Portals Owned", value = string.format("T7: **%d** · T6: **%d**", t7Count, t6Count), inline = true },
-                                { name = "Rewards Collected", value = (rewardsText ~= "" and rewardsText or "None"), inline = false },
-                                { name = "Balance (Now)", value = buildBalanceText(p), inline = false },
-                            },
-                            footer = { text = string.format("Ant Cave T6 Looper v1.1 · Session T7: %d · W:%d / L:%d", sessionT7Drops, sessionWins, sessionLosses) },
-                            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                        }, contentText, false)
-                        logLine(string.format("EndGame Discord webhook (%s) -> %s", isWin and "VICTORY" or "DEFEAT", okWh and "SENT!" or ("FAILED: " .. tostring(reasonWh))))
+                            rewardsText = rewardsText,
+                            dropsText = dropsText,
+                            statsText = statsText,
+                        })
+                        local okWh, reasonWh = sendDiscordWebhookSync(embed, contentText, false, allowedMentions)
+                        logLine(string.format("EndGame Discord webhook (%s) -> %s", outcomeWord, okWh and "SENT!" or ("FAILED: " .. tostring(reasonWh))))
                     end
                 end)
                 if not okMain then
@@ -1987,9 +2227,16 @@ local function runMatchLoop()
                 sessionT7Drops = sessionT7Drops + #newT7s
                 logLine(string.format("!!! [BG WATCHER] TIER 7 PORTAL DETECTED (+%d) — TOTAL T7: %d !!!", #newT7s, t7Now))
                 task.spawn(function()
+                    local dmgNow, killsNow = readMatchDamageAndKills()
                     sendTier7DropWebhookSync(newT7s, #newT7s, {
-                        waveText = string.format("Detected in Inventory (W%d/%d)", curWave, maxWaves),
-                        rewardsText = "",
+                        prof = p,
+                        title = "TIER 7 DROP! - Anime Reborn",
+                        description = string.format("**Ruined Ant Cave** - Wave %d/%d - Inventory Watcher", curWave, maxWaves),
+                        statsText = table.concat({
+                            "Damage: **" .. fmtInt(dmgNow) .. "**",
+                            "Kills: **" .. fmtInt(killsNow) .. "**",
+                            "Macro: `" .. getMacroLabel() .. "`",
+                        }, "\n"),
                     })
                 end)
                 if CONFIG.StopOnTier7 then
@@ -2052,7 +2299,7 @@ end
 
 local pid = game.PlaceId
 logLine(string.format(
-    "Loaded v1.2 | PlaceId=%d | 3D=%s | LowRAM=%s | Webhook=%s | OnVictory=%s | OnDefeat=%s | OnlyFriends=%s | AutoStart=%s | StopOnT7=%s",
+    "Loaded v1.3 | PlaceId=%d | 3D=%s | LowRAM=%s | Webhook=%s | OnVictory=%s | OnDefeat=%s | OnlyFriends=%s | AutoStart=%s | StopOnT7=%s",
     pid,
     CONFIG.Disable3DRender and "OFF" or "ON",
     tostring(CONFIG.LowRamMode),

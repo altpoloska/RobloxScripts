@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v5.8
+    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v5.9
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -13,9 +13,17 @@
         -- getgenv().codes = { "ExtraCode" }   -- Optional extra codes to auto-redeem in addition to built-in active list
         -- getgenv().autoSummonOnAbuse = true  -- Auto-escapes Match -> Lobby & opens JJK Banner (50x) + Capsules (50x) during ShinyChance Admin Abuse!
         -- getgenv().summonNow = false         -- Set true to immediately summon all Cursed Coins + JJK Capsules on all clones right now
-        -- getgenv().adminAbusePing = "@everyone" -- Optional ping string for Admin Abuse & Shiny Yuta jackpot alerts ("" to mute ping)
+        -- getgenv().adminAbusePing = "@everyone" -- Optional ping string for Admin Abuse & Shiny jackpot alerts ("" to mute ping)
+        -- getgenv().discordUserId = "123456789012345678" -- Optional Discord user ID for direct <@ID> ping on jackpots
+        -- getgenv().hidePlayer = true         -- Hide player name in Discord spoiler ||Name|| (default true, set false to show plain)
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
+
+    v5.9 PoloskaHub Discord Webhook Redesign:
+      - Unified match EndGame webhook to the clean vertical PoloskaHub embed format:
+        * `VICTORY - Anime Reborn` / `DEFEAT - Anime Reborn` (with `SHINY DROP!` gold highlight + ping), `**Culling Games** - Wave W/Max - Event - Difficulty`.
+        * Vertical `Balances`, `Rewards` (with `+[amt] Name **[Owned]**` + `+[xp] Player EXP`), `Units / Equipment`, `Match stats` (Time, live `notSavable` Damage & Kills, Macro, Session WR), `Player` (`||Name|| - Lvl [XP/Req XP]`), `Units` (grouped carries + Rules/Augments), and `PoloskaHub` sender/footer.
+      - Supports `getgenv().discordUserId` (with proper `allowed_mentions`) and `getgenv().hidePlayer` (default true).
 
     v5.8 Shiny Drop Detection & Jackpot Ping (EndGame + Auto-Summon):
       - Match EndGame now resolves dropped unit UUIDs (`unitDrops`) against `Inventory.Units` (with short replication retry) AND parses `ShinyUnits`:
@@ -74,6 +82,7 @@ local CONFIG = {
     SummonNow = (env.summonNow == true or env.SummonNow == true),
     SummonMinCoins = tonumber(env.summonMinCoins) or 2000, -- Min Cursed Coins to abort a Match for Admin Abuse (10 pulls)
     SummonMinCapsules = tonumber(env.summonMinCapsules) or 1,
+    HidePlayer = (env.hidePlayer ~= false and env.HidePlayer ~= false),
     TickInterval = 0.16, -- Turbo speedrun tick
 }
 
@@ -210,7 +219,211 @@ local function getHttpRequestFn()
     return nil
 end
 
-local function sendDiscordWebhookSync(embed, contentText)
+local PoloskaWH = {}
+
+function PoloskaWH.fmtInt(n)
+    local num = math.floor(tonumber(n) or 0)
+    local sign = num < 0 and "-" or ""
+    local s = tostring(math.abs(num))
+    local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    return sign .. (out:gsub("^,", ""))
+end
+
+function PoloskaWH.truncateField(text, limit)
+    local s = tostring(text or "")
+    local cap = limit or 1024
+    if #s <= cap then return s end
+    return string.sub(s, 1, cap - 3) .. "..."
+end
+
+function PoloskaWH.formatPlayerName()
+    local name = tostring(LocalPlayer.Name)
+    return CONFIG.HidePlayer and ("||" .. name .. "||") or name
+end
+
+local ITEM_DISPLAY_OVERRIDES = {
+    ["JJK Capsule"] = "JJK Capsule",
+    ["JJKCapsule"] = "JJK Capsule",
+    ["TraitCrystal"] = "Trait Crystal",
+    ["Trait Crystal"] = "Trait Crystal",
+    ["FrostKey"] = "Frost Key",
+    ["StatKey"] = "Stat Key",
+    ["DreamKey"] = "Dream Key",
+    ["PotentialKey"] = "Potential Key",
+    ["LuckyPotion"] = "Lucky Potion",
+}
+
+function PoloskaWH.formatItemName(rawKey)
+    local s = tostring(rawKey or "")
+    if ITEM_DISPLAY_OVERRIDES[s] then
+        return ITEM_DISPLAY_OVERRIDES[s]
+    end
+    local clean = s:gsub("_", " "):gsub("(%l)(%u)", "%1 %2")
+    return clean
+end
+
+function PoloskaWH.getPingAndMentions(allowDefaultEveryone)
+    local g = (getgenv and getgenv()) or _G
+    local uidRaw = g and (g.discordUserId or g.DiscordUserId or g.webhookDiscordUserId)
+    if type(uidRaw) == "string" or type(uidRaw) == "number" then
+        local uid = tostring(uidRaw):match("(%d+)")
+        if uid and #uid >= 15 then
+            return "<@" .. uid .. ">", { users = { uid } }
+        end
+    end
+    local p = g and (g.adminAbusePing or g.AdminAbusePing or g.ping or g.Ping)
+    if p == nil then
+        if allowDefaultEveryone == false then
+            return "", nil
+        end
+        return "@everyone", { parse = { "everyone" } }
+    end
+    if type(p) == "string" then
+        local trimmed = p:match("^%s*(.-)%s*$") or ""
+        if trimmed == "" then return "", nil end
+        local uid = trimmed:match("^<@!?([0-9]+)>$")
+        if uid then
+            return "<@" .. uid .. ">", { users = { uid } }
+        end
+        if trimmed == "@everyone" or trimmed == "@here" then
+            return trimmed, { parse = { "everyone" } }
+        end
+        return trimmed, nil
+    end
+    return "", nil
+end
+
+function PoloskaWH.calcRequiredPlayerXp(level)
+    local lvl = math.max(0, math.floor(tonumber(level) or 0))
+    local libs = ReplicatedStorage:FindFirstChild("Libs")
+    local gf = safeRequire(libs and libs:FindFirstChild("GameFunctions"))
+    if type(gf) == "table" and type(gf.CalculateEXPFromLevel) == "function" then
+        local ok, req = pcall(gf.CalculateEXPFromLevel, gf, lvl)
+        if ok and type(req) == "number" and req > 0 then
+            return math.floor(req + 0.5)
+        end
+    end
+    return math.floor(((lvl + 1) ^ 2) / 10 + 70 + 0.5)
+end
+
+function PoloskaWH.buildPlayerText(prof)
+    local lvl, curXp = nil, nil
+    if prof and type(prof.GetField) == "function" then
+        local okL, lv = pcall(function() return prof:GetField("Level") end)
+        local okX, xv = pcall(function() return prof:GetField("XP") end)
+        if okL and tonumber(lv) then lvl = math.floor(tonumber(lv)) end
+        if okX and tonumber(xv) then curXp = math.floor(tonumber(xv)) end
+    end
+    local reqXp = lvl and PoloskaWH.calcRequiredPlayerXp(lvl) or nil
+    return string.format(
+        "%s - %s level [%s/%s XP]",
+        PoloskaWH.formatPlayerName(),
+        lvl and tostring(lvl) or "?",
+        curXp and PoloskaWH.fmtInt(curXp) or "?",
+        reqXp and PoloskaWH.fmtInt(reqXp) or "?"
+    )
+end
+
+function PoloskaWH.readMatchDamageAndKills()
+    local dmg, kills = nil, nil
+    local ns = LocalPlayer:FindFirstChild("notSavable")
+    if ns then
+        local dObj = ns:FindFirstChild("damage")
+        if dObj and dObj:IsA("ValueBase") and tonumber(dObj.Value) then
+            dmg = math.max(0, math.floor(tonumber(dObj.Value)))
+        end
+        local kObj = ns:FindFirstChild("kills")
+        if kObj and kObj:IsA("ValueBase") and tonumber(kObj.Value) then
+            kills = math.max(0, math.floor(tonumber(kObj.Value)))
+        end
+    end
+    if dmg == nil or kills == nil then
+        local sumD, sumK = 0, 0
+        local placedFolder = workspace:FindFirstChild("UnitsPlaced")
+        if placedFolder then
+            for _, u in ipairs(placedFolder:GetChildren()) do
+                local cfg = u:FindFirstChild("configuration")
+                local owner = cfg and cfg:FindFirstChild("Owner")
+                local isMine = false
+                if owner then
+                    if owner:IsA("StringValue") then
+                        isMine = (owner.Value == LocalPlayer.Name)
+                    elseif owner:IsA("ObjectValue") then
+                        isMine = (owner.Value == LocalPlayer)
+                    end
+                end
+                if isMine then
+                    local td = cfg and cfg:FindFirstChild("TotalDamage")
+                    if td and td:IsA("ValueBase") and tonumber(td.Value) then
+                        sumD = sumD + math.max(0, math.floor(tonumber(td.Value)))
+                    end
+                    local tk = tonumber(u:GetAttribute("Eliminations")) or tonumber(u:GetAttribute("Takedowns")) or 0
+                    sumK = sumK + math.max(0, math.floor(tk))
+                end
+            end
+        end
+        if dmg == nil then dmg = sumD end
+        if kills == nil then kills = sumK end
+    end
+    return dmg or 0, kills or 0
+end
+
+function PoloskaWH.getMacroLabel(diffLabel)
+    local g = (getgenv and getgenv()) or _G
+    local custom = g and (g.macroName or g.MacroName or g.macro)
+    if type(custom) == "string" and custom ~= "" then
+        return custom
+    end
+    return "CG " .. tostring(diffLabel or CONFIG.Difficulty) .. " Auto"
+end
+
+function PoloskaWH.buildBoardUnitsText(state)
+    local lines = {}
+    if type(state) == "table" and type(state.placed) == "table" then
+        local buckets = {}
+        for _, p in ipairs(state.placed) do
+            if type(p) == "table" and not p.economy then
+                local uName = tostring(p.unit or "Unit")
+                local upg = math.floor(tonumber(p.upgrade) or 0)
+                local tr = (type(p.trait) == "string" and p.trait ~= "") and p.trait or ""
+                local key = uName .. "|" .. tostring(upg) .. "|" .. tr
+                local b = buckets[key]
+                if not b then
+                    b = { unit = uName, upgrade = upg, trait = tr, count = 0 }
+                    buckets[key] = b
+                end
+                b.count = b.count + 1
+            end
+        end
+        local list = {}
+        for _, b in pairs(buckets) do
+            table.insert(list, b)
+        end
+        table.sort(list, function(a, b)
+            if a.upgrade ~= b.upgrade then return a.upgrade > b.upgrade end
+            if a.count ~= b.count then return a.count > b.count end
+            if a.unit ~= b.unit then return a.unit < b.unit end
+            return a.trait < b.trait
+        end)
+        for _, b in ipairs(list) do
+            local trPart = (b.trait ~= "") and (" [" .. b.trait .. "]") or ""
+            local cntPart = (b.count > 1) and (" x" .. tostring(b.count)) or ""
+            table.insert(lines, string.format("%s: Lv. %d%s%s", b.unit, b.upgrade, trPart, cntPart))
+        end
+    end
+    if type(state) == "table" and type(state.rules) == "table" and #state.rules > 0 then
+        table.insert(lines, "Rules: " .. table.concat(state.rules, ", "))
+    end
+    if type(state) == "table" and type(state.augments) == "table" and #state.augments > 0 then
+        table.insert(lines, "Augments: " .. table.concat(state.augments, ", "))
+    end
+    if #lines == 0 then
+        return "No placed unit data"
+    end
+    return table.concat(lines, "\n")
+end
+
+local function sendDiscordWebhookSync(embed, contentText, allowedMentions)
     local url = getWebhookUrl()
     if not url then return false end
     local reqFn = getHttpRequestFn()
@@ -219,11 +432,14 @@ local function sendDiscordWebhookSync(embed, contentText)
         return false
     end
     local payload = {
-        username = "CG " .. CONFIG.Difficulty .. " Auto v5.8",
+        username = "PoloskaHub",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
         payload.content = contentText
+        if type(allowedMentions) == "table" then
+            payload.allowed_mentions = allowedMentions
+        end
     end
     local okEnc, body = pcall(HttpService.JSONEncode, HttpService, payload)
     if not okEnc or type(body) ~= "string" then return false end
@@ -265,6 +481,9 @@ local function sendDiscordWebhookSync(embed, contentText)
                 logLine("Webhook HTTP 429 rate-limited after retries")
                 return false
             end
+        elseif statusCode and (statusCode < 200 or statusCode >= 300) then
+            logLine(string.format("Webhook HTTP %d: %s", statusCode, tostring(res.Body or "")))
+            return false
         else
             return true
         end
@@ -272,9 +491,9 @@ local function sendDiscordWebhookSync(embed, contentText)
     return false
 end
 
-local function sendDiscordWebhook(embed, contentText)
+local function sendDiscordWebhook(embed, contentText, allowedMentions)
     if not getWebhookUrl() then return end
-    task.spawn(sendDiscordWebhookSync, embed, contentText)
+    task.spawn(sendDiscordWebhookSync, embed, contentText, allowedMentions)
 end
 
 -- ============================================================================
@@ -522,11 +741,7 @@ local function startAdminAbuseWatcher()
 
         logLine("ADMIN ABUSE DETECTED: " .. table.concat(active, " | "))
         if not CONFIG.AdminAbuseAlert then return end
-        local g = (getgenv and getgenv()) or _G
-        local ping = g and (g.adminAbusePing or g.AdminAbusePing)
-        if ping == nil and isHigh then
-            ping = "@everyone"
-        end
+        local abusePing, abuseAllowed = PoloskaWH.getPingAndMentions(isHigh)
         local actionText = "Global server boost active"
         if foundShiny and CONFIG.AutoSummonOnAbuse then
             actionText = "Auto-Summon JJK ENGAGED (50x Coins + Capsules)!"
@@ -538,16 +753,15 @@ local function startAdminAbuseWatcher()
             color = isShinyOrSummon and 16766720 or 15844367,
             description = table.concat(active, "\n"),
             fields = {
-                { name = "Detected By", value = tostring(LocalPlayer.Name), inline = true },
-                { name = "Action", value = actionText, inline = true },
+                { name = "Detected By", value = PoloskaWH.formatPlayerName(), inline = false },
+                { name = "Action", value = actionText, inline = false },
             },
-            footer = { text = "CG Extreme Auto v5.8 · AdminAbuseState Watcher" },
-            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+            footer = { text = "PoloskaHub" },
         }
-        local abusePing = (type(ping) == "string" and ping ~= "") and ping or nil
+        local pingOut = (type(abusePing) == "string" and abusePing ~= "") and abusePing or nil
         task.delay(0.1 + math.random() * 2.4, function()
             if alive then
-                sendDiscordWebhook(abuseEmbed, abusePing)
+                sendDiscordWebhook(abuseEmbed, pingOut, abuseAllowed)
             end
         end)
     end
@@ -570,13 +784,12 @@ local function startAdminAbuseWatcher()
             if CONFIG.AdminAbuseAlert then
                 local annEmbed = {
                     title = isGift and "ADMIN GIFT RECEIVED!" or "ADMIN ANNOUNCEMENT",
-                    color = isGift and 5763719 or 16755200,
+                    color = isGift and 0x57F287 or 16755200,
                     description = msg .. author,
                     fields = {
-                        { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
+                        { name = "Player", value = PoloskaWH.formatPlayerName(), inline = false },
                     },
-                    footer = { text = "CG Extreme Auto v5.8 · AdminAbuseState Watcher" },
-                    timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                    footer = { text = "PoloskaHub" },
                 }
                 task.delay(0.1 + math.random() * 2.4, function()
                     if alive then
@@ -1605,7 +1818,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.8 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.9 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1934,10 +2147,8 @@ local function runJjkAutoSummon(reason)
     local keptShinyMythicCount = 0
 
     local function getPingText()
-        local g = (getgenv and getgenv()) or _G
-        local ping = g and (g.adminAbusePing or g.AdminAbusePing)
-        if ping == nil then ping = "@everyone" end
-        return (type(ping) == "string" and ping ~= "") and ping or nil
+        local p, allowed = PoloskaWH.getPingAndMentions(true)
+        return (type(p) == "string" and p ~= "") and p or nil, allowed
     end
 
     local function processNewUnitsAndClean(forceClean)
@@ -1966,43 +2177,42 @@ local function runJjkAutoSummon(reason)
                         if uName == "Yuta" and isShiny then
                             keptYutaShiny = keptYutaShiny + 1
                             logLine("!!! JACKPOT: PULLED SHINY YUTA !!!")
+                            local pTxt, pAllow = getPingText()
                             sendDiscordWebhook({
-                                title = "JACKPOT!! SHINY YUTA PULLED!!",
+                                title = "JACKPOT! SHINY YUTA - Anime Reborn",
                                 color = 16766720,
-                                description = string.format("**%s** just pulled **SHINY YUTA**!", tostring(LocalPlayer.Name)),
+                                description = string.format("%s just pulled **SHINY YUTA**!", PoloskaWH.formatPlayerName()),
                                 fields = {
-                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
-                                    { name = "Mode", value = tostring(reason), inline = true },
+                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = false },
+                                    { name = "Mode", value = tostring(reason), inline = false },
                                 },
-                                footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
-                                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                            }, getPingText())
+                                footer = { text = "PoloskaHub" },
+                            }, pTxt, pAllow)
                         elseif uName == "Yuta" then
                             keptYuta = keptYuta + 1
                             logLine("PULLED YUTA! (Normal)")
                             sendDiscordWebhook({
-                                title = "YUTA PULLED!",
+                                title = "YUTA PULLED - Anime Reborn",
                                 color = 10275071,
-                                description = string.format("**%s** pulled **Yuta** (Normal).", tostring(LocalPlayer.Name)),
+                                description = string.format("%s pulled **Yuta** (Normal).", PoloskaWH.formatPlayerName()),
                                 fields = {
-                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
+                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = false },
                                 },
-                                footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
-                                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                                footer = { text = "PoloskaHub" },
                             })
                         elseif uName == "Geto" and isShiny then
                             keptGetoShiny = keptGetoShiny + 1
                             logLine("!!! JACKPOT: PULLED SHINY GETO !!!")
+                            local pTxt, pAllow = getPingText()
                             sendDiscordWebhook({
-                                title = "JACKPOT!! SHINY GETO PULLED!!",
+                                title = "JACKPOT! SHINY GETO - Anime Reborn",
                                 color = 13408767,
-                                description = string.format("**%s** pulled **SHINY GETO**!", tostring(LocalPlayer.Name)),
+                                description = string.format("%s pulled **SHINY GETO**!", PoloskaWH.formatPlayerName()),
                                 fields = {
-                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
+                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = false },
                                 },
-                                footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
-                                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                            }, getPingText())
+                                footer = { text = "PoloskaHub" },
+                            }, pTxt, pAllow)
                         elseif uName == "Geto" then
                             keptGeto = keptGeto + 1
                             logLine("Pulled Geto (Normal)")
@@ -2010,16 +2220,16 @@ local function runJjkAutoSummon(reason)
                             keptShinyMythicCount = keptShinyMythicCount + 1
                             keptShinyMythics[uName] = (keptShinyMythics[uName] or 0) + 1
                             logLine("!!! JACKPOT: PULLED SHINY ITADORI !!!")
+                            local pTxt, pAllow = getPingText()
                             sendDiscordWebhook({
-                                title = "JACKPOT!! SHINY ITADORI PULLED!!",
+                                title = "JACKPOT! SHINY ITADORI - Anime Reborn",
                                 color = 16766720,
-                                description = string.format("**%s** pulled **SHINY ITADORI**!", tostring(LocalPlayer.Name)),
+                                description = string.format("%s pulled **SHINY ITADORI**!", PoloskaWH.formatPlayerName()),
                                 fields = {
-                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = true },
+                                    { name = "Session Pulls", value = string.format("%d Coins + %d Capsules", totalCoinPulls, totalCapPulls), inline = false },
                                 },
-                                footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
-                                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                            }, getPingText())
+                                footer = { text = "PoloskaHub" },
+                            }, pTxt, pAllow)
                         else
                             keptShinyMythicCount = keptShinyMythicCount + 1
                             keptShinyMythics[uName] = (keptShinyMythics[uName] or 0) + 1
@@ -2084,15 +2294,14 @@ local function runJjkAutoSummon(reason)
                     if (os.clock() - lastStorageFullAlertAt) >= 300 then
                         lastStorageFullAlertAt = os.clock()
                         sendDiscordWebhook({
-                            title = "AUTO-SUMMON PAUSED: UNIT STORAGE FULL",
-                            color = 15158332,
-                            description = string.format("**%s** unit storage is full (**%d/%d**). Auto-Summon paused for 5m so farming can resume.", tostring(LocalPlayer.Name), unitCount, maxStorage),
+                            title = "AUTO-SUMMON PAUSED - Anime Reborn",
+                            color = 0xED4245,
+                            description = string.format("%s unit storage is full (**%d/%d**). Auto-Summon paused for 5m so farming can resume.", PoloskaWH.formatPlayerName(), unitCount, maxStorage),
                             fields = {
-                                { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(coins), capsules), inline = true },
-                                { name = "Mode", value = tostring(reason), inline = true },
+                                { name = "Balances", value = string.format("Cursed Coin: %s\nJJK Capsule: %s", PoloskaWH.fmtInt(coins), PoloskaWH.fmtInt(capsules)), inline = false },
+                                { name = "Mode", value = tostring(reason), inline = false },
                             },
-                            footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK" },
-                            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                            footer = { text = "PoloskaHub" },
                         })
                     end
                     break
@@ -2235,17 +2444,16 @@ local function runJjkAutoSummon(reason)
 
         logLine(string.format("AutoSummon JJK finished: %d pulls (%d coins + %d caps) in %ds", totalPulls, totalCoinPulls, totalCapPulls, elapsed))
         sendDiscordWebhook({
-            title = string.format("JJK Auto-Summon Done (%d pulls)", totalPulls),
-            color = (keptYutaShiny > 0 or keptGetoShiny > 0) and 16766720 or ((keptYuta > 0) and 10275071 or 8947967),
+            title = string.format("AUTO-SUMMON DONE (%d pulls) - Anime Reborn", totalPulls),
+            color = (keptYutaShiny > 0 or keptGetoShiny > 0) and 16766720 or ((keptYuta > 0) and 10275071 or 0x57F287),
+            description = string.format("**JJK Auto-Summon** - %s", tostring(reason)),
             fields = {
-                { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-                { name = "Pulls / Time", value = string.format("%d Coins + %d Caps · %d:%02d", totalCoinPulls, totalCapPulls, math.floor(elapsed / 60), elapsed % 60), inline = true },
-                { name = "Yuta / Geto Pity", value = string.format("Yuta: %d/50k · Geto: %d/20k", yutaPity, getoPity), inline = true },
-                { name = "Kept Highlights", value = keptStr, inline = false },
-                { name = "Remaining", value = string.format("%s Cursed Coins · %d JJK Capsules", fmtShortNum(remCoins), remCaps), inline = false },
+                { name = "Balances", value = string.format("Cursed Coin: %s\nJJK Capsule: %s", PoloskaWH.fmtInt(remCoins), PoloskaWH.fmtInt(remCaps)), inline = false },
+                { name = "Units / Equipment", value = PoloskaWH.truncateField(keptStr, 1024), inline = false },
+                { name = "Match stats", value = string.format("Time: **%d:%02d**\nPulls: **%d Coins + %d Caps**\nPity: **Yuta %d/50k · Geto %d/20k**", math.floor(elapsed / 60), elapsed % 60, totalCoinPulls, totalCapPulls, yutaPity, getoPity), inline = false },
+                { name = "Player", value = PoloskaWH.buildPlayerText(prof), inline = false },
             },
-            footer = { text = "CG Extreme Auto v5.8 · Auto-Summon JJK (" .. tostring(reason) .. ")" },
-            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+            footer = { text = "PoloskaHub" },
         })
     end
 end
@@ -2871,13 +3079,13 @@ local function runMatch()
     end
 
     if endGameEvent and endGameEvent:IsA("RemoteEvent") then
-        trackConn(endGameEvent.OnClientEvent:Connect(function(won, elapsed, _stars, rewards, starRewards, _xp, unitDrops)
+        trackConn(endGameEvent.OnClientEvent:Connect(function(won, elapsed, _stars, rewards, starRewards, xp, unitDrops)
             local okW, gw = pcall(function() return GameStore and GameStore.get("CurrentWave") end)
             local w = (okW and tonumber(gw) and tonumber(gw) > 0) and tonumber(gw) or lastWaveSeen
-            local okHp, ghp = pcall(function() return GameStore and GameStore.get("BaseHP") end)
-            local endHp = (okHp and tonumber(ghp)) or 0
             local sec = tonumber(elapsed) or 0
             local timeStr = string.format("%d:%02d", math.floor(sec / 60), math.floor(sec % 60))
+            local xpGain = tonumber(xp) or 0
+            local matchDmg, matchKills = PoloskaWH.readMatchDamageAndKills()
             if won then
                 winsCount = winsCount + 1
                 lastResultStr = "WIN " .. timeStr
@@ -2891,52 +3099,40 @@ local function runMatch()
             local rList = (cgState and type(cgState.rules) == "table" and #cgState.rules > 0) and table.concat(cgState.rules, ", ") or "-"
             local aList = (cgState and type(cgState.augments) == "table" and #cgState.augments > 0) and table.concat(cgState.augments, ", ") or "-"
             local uSummary = {}
-            local miracleCnt, paladinCnt = 0, 0
             if cgState and type(cgState.placed) == "table" then
                 for _, p in ipairs(cgState.placed) do
                     if not p.economy then
                         local tr = tostring(p.trait or "")
-                        if string.find(tr, "Miracle", 1, true) then
-                            miracleCnt = miracleCnt + 1
-                        elseif string.find(tr, "Paladin", 1, true) then
-                            paladinCnt = paladinCnt + 1
-                        end
                         table.insert(uSummary, string.format("%s(L%d:%s)", tostring(p.unit), tonumber(p.upgrade) or 0, tr))
                     end
                 end
             end
 
-            logLine(string.format("END GAME: %s | Wave %s | Time %.1fs | Run #%d (W:%d L:%d) | R:[%s] | A:[%s] | Units(%d): %s",
-                won and "VICTORY!" or "DEFEAT", tostring(w), sec, runNumber, winsCount, lossesCount,
+            logLine(string.format("END GAME: %s | Wave %s | Time %.1fs | DMG %s | Kills %s | Run #%d (W:%d L:%d) | R:[%s] | A:[%s] | Units(%d): %s",
+                won and "VICTORY!" or "DEFEAT", tostring(w), sec, PoloskaWH.fmtInt(matchDmg), PoloskaWH.fmtInt(matchKills), runNumber, winsCount, lossesCount,
                 rList, aList, #uSummary, table.concat(uSummary, " ")))
 
-            local function fmtInt(n)
-                local s = tostring(math.floor(tonumber(n) or 0))
-                local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-                return (out:gsub("^,", ""))
-            end
-
-            local function readProfileCurAndInv()
+            local function readProfileSnapshot()
                 if not (DataAccessClient and type(DataAccessClient.GetAPI) == "function") then
-                    return nil, nil
+                    return nil, nil, nil
                 end
                 local okApi, api = pcall(function() return DataAccessClient:GetAPI() end)
                 if not (okApi and api and type(api.GetLocalProfileClass) == "function") then
-                    return nil, nil
+                    return nil, nil, nil
                 end
                 local okProf, prof = pcall(function() return api:GetLocalProfileClass() end)
                 if not (okProf and prof and type(prof.GetField) == "function") then
-                    return nil, nil
+                    return nil, nil, nil
                 end
                 local okCur, cur = pcall(function() return prof:GetField("Currencies") end)
                 local okInv, inv = pcall(function() return prof:GetField("Inventory") end)
                 cur = (okCur and type(cur) == "table") and cur or {}
                 inv = (okInv and type(inv) == "table") and inv or {}
-                return cur, inv
+                return prof, cur, inv
             end
 
-            local function buildRewardsAndBalance()
-                local cur, inv = readProfileCurAndInv()
+            local function buildPoloskaSections()
+                local prof, cur, inv = readProfileSnapshot()
                 -- If unitDrops contains newly awarded UUIDs, give DataAPIReplicator up to ~0.75s to sync Inventory.Units so Shiny flag is guaranteed accurate
                 if type(unitDrops) == "table" and #unitDrops > 0 then
                     for _ = 1, 3 do
@@ -2952,46 +3148,76 @@ local function runMatch()
                         end
                         if allResolved then break end
                         task.wait(0.25)
-                        cur, inv = readProfileCurAndInv()
+                        prof, cur, inv = readProfileSnapshot()
                     end
                 end
 
-                local rewardParts = {}
+                local curMap = {}
+                if type(cur) == "table" then
+                    for k, v in pairs(cur) do
+                        local n = tonumber(v)
+                        if n then curMap[tostring(k)] = n end
+                    end
+                end
+                local itemMap = {}
+                if type(inv) == "table" and type(inv.Items) == "table" then
+                    for _, it in pairs(inv.Items) do
+                        if type(it) == "table" and type(it.Name) == "string" then
+                            itemMap[it.Name] = (itemMap[it.Name] or 0) + math.max(1, tonumber(it.Count) or 1)
+                        end
+                    end
+                end
+
+                local dropLines = {}
                 local shinyDrops = {}
                 local resolvedByName = {}
                 local invUnits = (type(inv) == "table" and type(inv.Units) == "table") and inv.Units or nil
 
                 if type(unitDrops) == "table" then
                     for _, u in ipairs(unitDrops) do
-                        local uName, isShiny = nil, false
+                        local uName, isShiny, traitStr = nil, false, nil
                         if type(u) == "string" then
                             local rec = invUnits and invUnits[u] or nil
                             if type(rec) == "table" then
                                 uName = tostring(rec.UnitName or rec.Name or u)
                                 isShiny = (rec.Shiny == true or rec.IsShiny == true)
+                                if type(rec.Trait) == "string" and rec.Trait ~= "" then
+                                    traitStr = rec.Trait
+                                end
                             else
                                 uName = u
                             end
                         elseif type(u) == "table" then
                             uName = tostring(u.UnitName or u.Name or "")
                             isShiny = (u.Shiny == true or u.IsShiny == true)
-                            if (not isShiny) and type(u.UUID) == "string" and invUnits and type(invUnits[u.UUID]) == "table" then
+                            if type(u.Trait) == "string" and u.Trait ~= "" then
+                                traitStr = u.Trait
+                            end
+                            if type(u.UUID) == "string" and invUnits and type(invUnits[u.UUID]) == "table" then
                                 local rec = invUnits[u.UUID]
                                 if uName == "" then uName = tostring(rec.UnitName or rec.Name or u.UUID) end
-                                isShiny = (rec.Shiny == true or rec.IsShiny == true)
+                                if not isShiny then isShiny = (rec.Shiny == true or rec.IsShiny == true) end
+                                if (not traitStr) and type(rec.Trait) == "string" and rec.Trait ~= "" then
+                                    traitStr = rec.Trait
+                                end
                             end
                         end
                         if uName and uName ~= "" then
                             resolvedByName[uName] = (resolvedByName[uName] or 0) + 1
+                            local suffix = traitStr and (" [" .. traitStr .. "]") or ""
                             if isShiny then
-                                table.insert(shinyDrops, "SHINY " .. uName)
-                                table.insert(rewardParts, "**SHINY +1 " .. uName .. "**")
+                                table.insert(shinyDrops, "SHINY " .. uName .. suffix)
+                                table.insert(dropLines, "**SHINY Unit: " .. uName .. suffix .. "**")
                             else
-                                table.insert(rewardParts, "+1 " .. uName)
+                                table.insert(dropLines, "Unit: " .. uName .. suffix)
                             end
                         end
                     end
                 end
+
+                local currencyTotals = {}
+                local itemTotals = {}
+                local extraRewardLines = {}
 
                 local function collectRewardPool(pool)
                     if type(pool) ~= "table" then return end
@@ -2999,7 +3225,21 @@ local function runMatch()
                         if type(tbl) == "table" and (cat == "Currencies" or cat == "Items" or cat == "Units" or cat == "ShinyUnits") then
                             for k, v in pairs(tbl) do
                                 local keyStr = tostring(k)
-                                if cat == "ShinyUnits" then
+                                if cat == "Currencies" then
+                                    local cnt = tonumber(v)
+                                    if cnt and cnt > 0 then
+                                        currencyTotals[keyStr] = (currencyTotals[keyStr] or 0) + cnt
+                                    end
+                                elseif cat == "Items" then
+                                    local cnt = (type(v) == "number" and v > 0) and v
+                                        or (type(v) == "table" and math.max(1, tonumber(v.Count or v.Amount) or 1))
+                                        or 0
+                                    if cnt > 0 then
+                                        itemTotals[keyStr] = (itemTotals[keyStr] or 0) + cnt
+                                    elseif type(v) == "string" and v ~= "" then
+                                        table.insert(extraRewardLines, v)
+                                    end
+                                elseif cat == "ShinyUnits" then
                                     local cnt = (type(v) == "number" and v > 0) and v or 1
                                     local rem = cnt
                                     if resolvedByName[keyStr] and resolvedByName[keyStr] > 0 then
@@ -3009,7 +3249,8 @@ local function runMatch()
                                     end
                                     if rem > 0 then
                                         table.insert(shinyDrops, "SHINY " .. keyStr)
-                                        table.insert(rewardParts, string.format("**SHINY +%d %s**", rem, keyStr))
+                                        local mult = rem > 1 and (" x" .. PoloskaWH.fmtInt(rem)) or ""
+                                        table.insert(dropLines, "**SHINY Unit: " .. keyStr .. mult .. "**")
                                     end
                                 elseif cat == "Units" then
                                     local cnt = (type(v) == "number" and v > 0) and v or ((type(v) == "string") and 1 or 0)
@@ -3020,12 +3261,9 @@ local function runMatch()
                                         cnt = cnt - used
                                     end
                                     if cnt > 0 then
-                                        table.insert(rewardParts, string.format("+%d %s", cnt, uKey))
+                                        local mult = cnt > 1 and (" x" .. PoloskaWH.fmtInt(cnt)) or ""
+                                        table.insert(dropLines, "Unit: " .. uKey .. mult)
                                     end
-                                elseif type(v) == "number" and v > 0 then
-                                    table.insert(rewardParts, string.format("+%d %s", v, keyStr))
-                                elseif type(v) == "string" then
-                                    table.insert(rewardParts, v)
                                 end
                             end
                         end
@@ -3034,38 +3272,78 @@ local function runMatch()
                 collectRewardPool(rewards)
                 collectRewardPool(starRewards)
 
-                local rText = (#rewardParts > 0) and table.concat(rewardParts, ", ") or (won and "25,000 Cursed Coin, 10 JJK Capsule" or "Checkpoint rewards")
-
-                local bText = nil
-                if cur and inv then
-                    local items = {}
-                    if type(inv.Items) == "table" then
-                        for _, it in pairs(inv.Items) do
-                            if type(it) == "table" and type(it.Name) == "string" then
-                                items[it.Name] = (items[it.Name] or 0) + (tonumber(it.Count) or 1)
-                            end
-                        end
-                    end
-                    local cursedCoins = tonumber(cur["Cursed Coin"]) or 0
-                    local jjkCapsules = tonumber(items["JJK Capsule"]) or 0
-                    local gems = tonumber(cur["Gems"]) or 0
-                    local traitCrystals = tonumber(items["TraitCrystal"]) or tonumber(items["Trait Crystal"]) or 0
-                    local gold = tonumber(cur["Gold"]) or 0
-                    bText = string.format(
-                        "Cursed Coins: **%s** · JJK Capsules: **%s**\nGems: **%s** · Trait Crystals: **%s** · Gold: **%s**",
-                        fmtInt(cursedCoins), fmtInt(jjkCapsules), fmtInt(gems), fmtInt(traitCrystals), fmtInt(gold)
-                    )
+                local rewardLines = {}
+                local curOrder = { "Cursed Coin", "Gems", "Gold" }
+                local seenCur = {}
+                local function pushCurrency(k)
+                    local amt = currencyTotals[k]
+                    if not amt or amt <= 0 or seenCur[k] then return end
+                    seenCur[k] = true
+                    local owned = curMap[k]
+                    local suffix = owned and (" **[" .. PoloskaWH.fmtInt(owned) .. "]**") or ""
+                    table.insert(rewardLines, string.format("+%s %s%s", PoloskaWH.fmtInt(amt), k, suffix))
                 end
-                return rText, bText, shinyDrops
+                for _, k in ipairs(curOrder) do pushCurrency(k) end
+                local restCur = {}
+                for k in pairs(currencyTotals) do
+                    if not seenCur[k] then table.insert(restCur, k) end
+                end
+                table.sort(restCur)
+                for _, k in ipairs(restCur) do pushCurrency(k) end
+
+                local xpNum = math.floor(xpGain)
+                if xpNum > 0 then
+                    table.insert(rewardLines, string.format("+%s Player EXP", PoloskaWH.fmtInt(xpNum)))
+                end
+
+                local itemPriority = {
+                    ["JJK Capsule"] = 1,
+                    ["TraitCrystal"] = 2,
+                    ["Trait Crystal"] = 2,
+                }
+                local itKeys = {}
+                for k in pairs(itemTotals) do table.insert(itKeys, k) end
+                table.sort(itKeys, function(a, b)
+                    local pa = itemPriority[a] or 50
+                    local pb = itemPriority[b] or 50
+                    if pa ~= pb then return pa < pb end
+                    return a < b
+                end)
+                for _, k in ipairs(itKeys) do
+                    local disp = PoloskaWH.formatItemName(k)
+                    local owned = itemMap[k] or itemMap[disp]
+                    local suffix = owned and (" **[" .. PoloskaWH.fmtInt(owned) .. "]**") or ""
+                    table.insert(rewardLines, string.format("+%s %s%s", PoloskaWH.fmtInt(itemTotals[k]), disp, suffix))
+                end
+                for _, s in ipairs(extraRewardLines) do
+                    table.insert(rewardLines, s)
+                end
+
+                local balLines = {}
+                if cur and inv then
+                    table.insert(balLines, "Cursed Coin: " .. PoloskaWH.fmtInt(curMap["Cursed Coin"] or 0))
+                    table.insert(balLines, "JJK Capsule: " .. PoloskaWH.fmtInt(itemMap["JJK Capsule"] or 0))
+                    if curMap.Gems ~= nil then
+                        table.insert(balLines, "Gems: " .. PoloskaWH.fmtInt(curMap.Gems))
+                    end
+                    if curMap.Gold ~= nil then
+                        table.insert(balLines, "Gold: " .. PoloskaWH.fmtInt(curMap.Gold))
+                    end
+                    local traitCrystals = itemMap["TraitCrystal"] or itemMap["Trait Crystal"]
+                    if traitCrystals and traitCrystals > 0 then
+                        table.insert(balLines, "Trait Crystal: " .. PoloskaWH.fmtInt(traitCrystals))
+                    end
+                end
+
+                local rText = (#rewardLines > 0) and table.concat(rewardLines, "\n") or "No rewards reported"
+                local dText = (#dropLines > 0) and table.concat(dropLines, "\n") or "None"
+                local bText = (#balLines > 0) and table.concat(balLines, "\n") or nil
+                return prof, rText, dText, bText, shinyDrops
             end
 
             -- Send Discord webhook report SYNCHRONOUSLY before voting Restart so 100% of webhooks deliver before any reset/teleport!
-            local boardText = table.concat(uSummary, " · ")
-            if #boardText > 950 then
-                boardText = string.sub(boardText, 1, 947) .. "..."
-            end
-            local snapGear, snapOrbs, snapBursts = speedGear, totalOrbsSpent, gear2Bursts
-            local snapWins, snapLosses, snapWr, snapRun = winsCount, lossesCount, wrPct, runNumber
+            local snapUnitsText = PoloskaWH.buildBoardUnitsText(cgState)
+            local snapWins, snapLosses, snapWr = winsCount, lossesCount, wrPct
             local snapDiff, snapMaxW = matchDiff, matchMaxWaves
 
             matchFinishedHandled = true
@@ -3076,34 +3354,44 @@ local function runMatch()
             task.spawn(function()
                 -- Brief wait for DataAPIReplicator to sync newly awarded Cursed Coins, JJK Capsules & unitDrops
                 task.wait(0.35)
-                local rewardText, balText, shinyDrops = buildRewardsAndBalance()
-                balText = balText or "Unavailable"
+                local prof, rewardText, dropsText, balText, shinyDrops = buildPoloskaSections()
                 local hasShiny = (#shinyDrops > 0)
-                local pingContent = nil
+                local pingContent, pingAllowed = nil, nil
                 if hasShiny then
-                    local g = (getgenv and getgenv()) or _G
-                    local ping = g and (g.adminAbusePing or g.AdminAbusePing)
-                    if ping == nil then ping = "@everyone" end
+                    local ping, allowed = PoloskaWH.getPingAndMentions(true)
                     local prefix = (type(ping) == "string" and ping ~= "") and (ping .. " ") or ""
-                    pingContent = string.format("%s**SHINY DROP:** %s on **%s**!", prefix, table.concat(shinyDrops, ", "), tostring(LocalPlayer.Name))
+                    pingContent = string.format("%s**SHINY DROP:** %s", prefix, table.concat(shinyDrops, ", "))
+                    pingAllowed = allowed
                     logLine("!!! SHINY DROP DETECTED: " .. table.concat(shinyDrops, ", ") .. " !!!")
                 end
-                local baseTitle = won and ("Culling Games " .. snapDiff .. " — VICTORY") or ("Culling Games " .. snapDiff .. " — DEFEAT (W" .. tostring(w) .. ")")
+                local outcomeWord = won and "VICTORY" or "DEFEAT"
+                local fields = {}
+                if balText and balText ~= "" then
+                    table.insert(fields, { name = "Balances", value = PoloskaWH.truncateField(balText, 1024), inline = false })
+                end
+                table.insert(fields, { name = "Rewards", value = PoloskaWH.truncateField(rewardText, 1024), inline = false })
+                table.insert(fields, { name = "Units / Equipment", value = PoloskaWH.truncateField(dropsText, 1024), inline = false })
+                table.insert(fields, {
+                    name = "Match stats",
+                    value = table.concat({
+                        "Time: **" .. timeStr .. "**",
+                        "Damage: **" .. PoloskaWH.fmtInt(matchDmg) .. "**",
+                        "Kills: **" .. PoloskaWH.fmtInt(matchKills) .. "**",
+                        "Macro: `" .. PoloskaWH.getMacroLabel(snapDiff) .. "`",
+                        string.format("Session: **%dW / %dL (%d%%)**", snapWins, snapLosses, snapWr),
+                    }, "\n"),
+                    inline = false,
+                })
+                table.insert(fields, { name = "Player", value = PoloskaWH.truncateField(PoloskaWH.buildPlayerText(prof), 1024), inline = false })
+                table.insert(fields, { name = "Units", value = PoloskaWH.truncateField(snapUnitsText, 1024), inline = false })
+
                 pcall(sendDiscordWebhookSync, {
-                    title = hasShiny and ("SHINY DROP!! " .. baseTitle) or baseTitle,
-                    color = hasShiny and 16766720 or (won and 3066993 or 15158332),
-                    fields = {
-                        { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-                        { name = "Wave / Time", value = string.format("W%s/%d · %s · HP %d", tostring(w), snapMaxW, timeStr, endHp), inline = true },
-                        { name = "Session WR", value = string.format("W:%d / L:%d (%d%%) · #%d", snapWins, snapLosses, snapWr, snapRun), inline = true },
-                        { name = "Rewards", value = rewardText, inline = false },
-                        { name = "Balance (Now)", value = balText, inline = false },
-                        { name = "Rules & Augments", value = string.format("Rules: %s\nAugments: %s", rList, aList), inline = false },
-                        { name = string.format("Board (%d units · %d Miracle, %d Paladin)", #uSummary, miracleCnt, paladinCnt), value = (#boardText > 0) and boardText or "-", inline = false },
-                    },
-                    footer = { text = (snapMaxW <= 35 and "CG Hard Auto v5.8" or "CG Extreme Auto v5.8") .. string.format(" · G%d (2x:%d) · Orbs %d", snapGear, snapBursts, snapOrbs) },
-                    timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                }, pingContent)
+                    title = hasShiny and ("SHINY DROP! " .. outcomeWord .. " - Anime Reborn") or (outcomeWord .. " - Anime Reborn"),
+                    description = string.format("**Culling Games** - Wave %s/%d - Event - %s", tostring(w), snapMaxW, snapDiff),
+                    color = hasShiny and 16766720 or (won and 0x57F287 or 0xED4245),
+                    fields = fields,
+                    footer = { text = "PoloskaHub" },
+                }, pingContent, pingAllowed)
                 if runNumber ~= myRun then return end
                 webhookSentForRun = true
 
