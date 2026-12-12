@@ -1,5 +1,5 @@
 -- ============================================================================
--- ANIME REBORN — RUINED ANT CAVE T6 PORTAL LOOPER + T7 WEBHOOK (v1.0)
+-- ANIME REBORN — RUINED ANT CAVE T6 PORTAL LOOPER + VICTORY & T7 WEBHOOK (v1.1)
 -- Designed to run alongside your own in-game macro (ZERO unit/macro interference!)
 --
 -- What it does:
@@ -7,28 +7,32 @@
 --      opens it (Only Friends by default) and starts the portal automatically.
 --   2. MATCH: Leaves combat/placement/upgrades 100% to your in-game macro.
 --      Optionally fires StartVoteRequest so the portal starts right away.
---   3. ENDGAME + TIER 7 WEBHOOK: Detects T7_RuinedAntCavePortal drops via both
---      EndGame rewards AND Inventory.Items UUID diffing (extracting exact
---      Challenge / Buff / Debuff rolls), sends a Discord webhook with ping
---      synchronously before transitioning.
+--   3. ENDGAME + VICTORY & TIER 7 WEBHOOK: Sends a Discord embed on every
+--      Victory (default ON) with portal/challenge, time, HP, stars, XP, full
+--      rewards (resolving unitDrops UUIDs for Beru/Shiny) & balance. Detects
+--      T7_RuinedAntCavePortal drops via both EndGame rewards AND Inventory.Items
+--      UUID diffing (extracting exact Challenge / Buff / Debuff rolls) with ping.
 --   4. NEXT PORTAL LOOP: Votes GameFinish -> "Next", intercepts ChooseItem,
 --      selects your next best T6_RuinedAntCavePortal (STRICTLY NEVER T7!),
 --      and loops seamlessly. Falls back to LobbyTeleport on defeat or timeout.
 --
 -- Usage:
 --   getgenv().webhook = "https://discord.com/api/webhooks/..."
---   getgenv().ping = "@everyone"          -- "" to disable ping
+--   getgenv().ping = "@everyone"          -- "" to disable ping (T7 / Shiny)
+--   getgenv().webhookOnVictory = true     -- send Discord summary on every Victory (default: true)
+--   getgenv().webhookOnDefeat = false     -- also send Discord summary on Defeat
+--   getgenv().webhookEveryRun = false     -- true = send on both Victory & Defeat
+--   getgenv().webhookOnBeru = true        -- highlight Beru / Shiny drops
+--   getgenv().tier7Webhook = "..."        -- optional separate webhook URL for Tier 7 alerts
 --   getgenv().onlyFriends = true          -- private portal in Lobby
 --   getgenv().autoStart = true            -- auto-vote start inside Match
 --   getgenv().stopOnTier7 = false         -- true = pause/stop after T7 drop
---   getgenv().webhookEveryRun = false     -- true = also log normal T6 runs
---   getgenv().webhookOnBeru = false       -- true = also alert Beru / Shiny drops
 --   getgenv().allowLowerTiers = false     -- true = fallback T5->T1 if 0 T6 left
 --   getgenv().skipLocked = false          -- true = skip locked T6 portals
 --   getgenv().avoidChallenges = {}        -- e.g. { "DoubleHealth", "Mini Range" }
 --   getgenv().disable3d = false           -- true = blackout + 3D render off
 --   getgenv().lowRam = false              -- true = strip workspace visuals/VFX
---   loadstring(readfile("ant_portal_t6_farm.lua"))()
+--   loadstring(game:HttpGet("https://raw.githubusercontent.com/altpoloska/RobloxScripts/main/Anime%20Reborn/AntPortalT6.lua"))()
 -- ============================================================================
 
 if not game:IsLoaded() then
@@ -114,7 +118,9 @@ local CONFIG = {
     StopOnTier7       = readBoolOpt({ "stopOnTier7", "StopOnTier7" }, false),
     LobbyOnStop       = readBoolOpt({ "lobbyOnStop", "LobbyOnStop" }, false),
     WebhookOnTier7    = readBoolOpt({ "webhookOnTier7", "WebhookOnTier7" }, true),
-    WebhookOnBeru     = readBoolOpt({ "webhookOnBeru", "WebhookOnBeru" }, false),
+    WebhookOnVictory  = readBoolOpt({ "webhookOnVictory", "WebhookOnVictory", "webhookVictory", "WebhookVictory" }, true),
+    WebhookOnDefeat   = readBoolOpt({ "webhookOnDefeat", "WebhookOnDefeat", "webhookDefeat", "WebhookDefeat" }, false),
+    WebhookOnBeru     = readBoolOpt({ "webhookOnBeru", "WebhookOnBeru" }, true),
     WebhookEveryRun   = readBoolOpt({ "webhookEveryRun", "WebhookEveryRun" }, false),
     AllowLowerTiers   = readBoolOpt({ "allowLowerTiers", "AllowLowerTiers" }, false),
     SkipLocked        = readBoolOpt({ "skipLocked", "SkipLocked" }, false),
@@ -256,11 +262,17 @@ end))
 -- ============================================================================
 -- 3. DISCORD WEBHOOK SENDER (CROSS-EXECUTOR + 429 RETRY)
 -- ============================================================================
-local function getWebhookUrl()
+local function getWebhookUrl(preferTier7)
     local g = (getgenv and getgenv()) or _G
-    local url = g and (g.tier7Webhook or g.Tier7Webhook or g.webhook or g.Webhook or g.WEBHOOK)
-    if type(url) == "string" and string.match(url, "^https?://") then
-        return url
+    if type(g) ~= "table" then return nil end
+    local keys = preferTier7
+        and { "tier7Webhook", "Tier7Webhook", "t7Webhook", "webhook", "Webhook", "WEBHOOK" }
+        or { "webhook", "Webhook", "WEBHOOK", "tier7Webhook", "Tier7Webhook", "t7Webhook" }
+    for _, k in ipairs(keys) do
+        local url = g[k]
+        if type(url) == "string" and string.match(url, "^https?://") then
+            return url
+        end
     end
     return nil
 end
@@ -286,8 +298,8 @@ local function getHttpRequestFn()
     return nil
 end
 
-local function sendDiscordWebhookSync(embed, contentText)
-    local url = getWebhookUrl()
+local function sendDiscordWebhookSync(embed, contentText, preferTier7)
+    local url = getWebhookUrl(preferTier7)
     if not url then return false, "no_url" end
     local reqFn = getHttpRequestFn()
     if not reqFn then
@@ -296,7 +308,7 @@ local function sendDiscordWebhookSync(embed, contentText)
     end
 
     local payload = {
-        username = "Ant Cave T6/T7 Watcher",
+        username = preferTier7 and "Ant Cave T6/T7 Alert" or "Ant Cave T6 Looper",
         embeds = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
@@ -821,7 +833,7 @@ local function sendTier7DropWebhookSync(newT7List, dropCount, meta)
         timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
     }
 
-    local ok, reason = sendDiscordWebhookSync(embed, contentText)
+    local ok, reason = sendDiscordWebhookSync(embed, contentText, true)
     logLine("Tier 7 Discord webhook -> " .. (ok and "SENT!" or ("FAILED: " .. tostring(reason))))
     return ok
 end
@@ -961,7 +973,7 @@ local function buildHud(modeLabel)
     end
 
     local toggleBtn = makeBtn("RUNNING", 0.0, 0.34, Color3.fromRGB(36, 132, 74))
-    local testWhBtn = makeBtn("TEST T7 WH", 0.34, 0.36, Color3.fromRGB(170, 122, 24))
+    local testWhBtn = makeBtn("TEST WH", 0.34, 0.36, Color3.fromRGB(170, 122, 24))
     local stopBtn   = makeBtn("STOP", 0.70, 0.30, Color3.fromRGB(152, 46, 52))
 
     hudRefs.status = statusLbl
@@ -1005,7 +1017,7 @@ local function buildHud(modeLabel)
     end))
 
     trackConn(testWhBtn.Activated:Connect(function()
-        if not getWebhookUrl() then
+        if not getWebhookUrl(false) then
             updateHud("No getgenv().webhook set!", nil)
             logLine("Test webhook failed: getgenv().webhook is not set")
             return
@@ -1015,22 +1027,22 @@ local function buildHud(modeLabel)
             local prof = getLocalProfile()
             local t6c, t7c = getInventoryPortalCounts(prof)
             local ok, reason = sendDiscordWebhookSync({
-                title = "TEST: TIER 7 ANT PORTAL WEBHOOK OK",
-                color = 16766720,
-                description = "Webhook connection verified. You will get pinged automatically when **T7_RuinedAntCavePortal** drops.",
+                title = "TEST: ANT PORTAL T6 VICTORY & T7 WEBHOOK OK",
+                color = 3066993,
+                description = "Webhook connection verified. Sends summary on every **Victory** and pings on **T7_RuinedAntCavePortal** / **Shiny** drops.",
                 fields = {
                     { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
                     { name = "Portals", value = string.format("T6: **%d** | T7: **%d**", t6c, t7c), inline = true },
-                    { name = "Ping Setting", value = (getPingText() ~= "" and getPingText() or "(disabled)"), inline = true },
+                    { name = "Victory WH / Ping", value = string.format("Victory: **%s** · Ping: %s", CONFIG.WebhookOnVictory and "ON" or "OFF", getPingText() ~= "" and getPingText() or "(disabled)"), inline = true },
                 },
-                footer = { text = "Ant Cave T6 Looper · Test Ping" },
+                footer = { text = "Ant Cave T6 Looper v1.1 · Test" },
                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-            }, nil)
+            }, nil, false)
             if alive and testWhBtn and testWhBtn.Parent then
                 testWhBtn.Text = ok and "SENT OK!" or "FAILED!"
                 task.delay(2.0, function()
                     if alive and testWhBtn and testWhBtn.Parent then
-                        testWhBtn.Text = "TEST T7 WH"
+                        testWhBtn.Text = "TEST WH"
                     end
                 end)
             end
@@ -1226,8 +1238,63 @@ local function runLobbyLoop()
 end
 
 -- ============================================================================
--- 8. MATCH MODE — AUTO-START + TIER 7 WEBHOOK + NEXT T6 PORTAL LOOPER
+-- 8. MATCH MODE — AUTO-START + VICTORY & TIER 7 WEBHOOK + NEXT T6 PORTAL LOOPER
 -- ============================================================================
+local ITEM_DISPLAY_FALLBACK = {
+    ["T1_RuinedAntCavePortal"] = "T1 Ruined Ant Cave Portal",
+    ["T2_RuinedAntCavePortal"] = "T2 Ruined Ant Cave Portal",
+    ["T3_RuinedAntCavePortal"] = "T3 Ruined Ant Cave Portal",
+    ["T4_RuinedAntCavePortal"] = "T4 Ruined Ant Cave Portal",
+    ["T5_RuinedAntCavePortal"] = "T5 Ruined Ant Cave Portal",
+    ["T6_RuinedAntCavePortal"] = "T6 Ruined Ant Cave Portal",
+    ["T7_RuinedAntCavePortal"] = "T7 Ruined Ant Cave Portal",
+    ["OrangeStar"] = "Orange Star",
+    ["BlueStar"] = "Blue Star",
+    ["GreenStar"] = "Green Star",
+    ["PurpleStar"] = "Purple Star",
+    ["RedStar"] = "Red Star",
+    ["DreamKey"] = "Dream Key",
+    ["TraitCrystal"] = "Trait Crystal",
+}
+
+local function formatItemDisplayName(itemKey)
+    local keyStr = tostring(itemKey or "")
+    local libs = ReplicatedStorage:FindFirstChild("Libs")
+    local regApi = safeRequire(libs and libs:FindFirstChild("RegistryAPI"))
+    local itemsReg = type(regApi) == "table" and type(regApi.registry) == "table" and regApi.registry.Items or nil
+    if type(itemsReg) == "table" then
+        local entry = itemsReg[keyStr]
+        local disp = type(entry) == "table" and type(entry.configuration) == "table" and entry.configuration.DisplayName
+        if type(disp) == "string" and disp ~= "" then
+            return disp
+        end
+    end
+    return ITEM_DISPLAY_FALLBACK[keyStr] or keyStr
+end
+
+local function formatPortalDisplayName(portalKey)
+    local keyStr = tostring(portalKey or "")
+    if keyStr == "" then
+        return "Ruined Ant Cave Portal"
+    end
+    local libs = ReplicatedStorage:FindFirstChild("Libs")
+    local regApi = safeRequire(libs and libs:FindFirstChild("RegistryAPI"))
+    local portalsReg = type(regApi) == "table" and type(regApi.registry) == "table" and regApi.registry.Portals or nil
+    if type(portalsReg) == "table" then
+        local entry = portalsReg[keyStr]
+        local cfg = type(entry) == "table" and entry.configuration or nil
+        if type(cfg) == "table" then
+            local tier = tonumber(cfg.Tier)
+            local disp = tostring(cfg.DisplayName or keyStr)
+            if tier then
+                return string.format("T%d %s", tier, disp)
+            end
+            return disp
+        end
+    end
+    return formatItemDisplayName(keyStr)
+end
+
 local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
     local parts = {}
     local t7RewardCount = 0
@@ -1245,38 +1312,52 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
     local resolvedUnitCount = {}
     if type(unitDrops) == "table" then
         for _, u in ipairs(unitDrops) do
-            local uName, isShiny = nil, false
+            local uName, isShiny, traitStr = nil, false, nil
             if type(u) == "string" then
                 local rec = invUnits and invUnits[u]
                 if type(rec) == "table" then
                     uName = tostring(rec.UnitName or rec.Name or u)
                     isShiny = (rec.Shiny == true or rec.IsShiny == true)
+                    if type(rec.Trait) == "string" and rec.Trait ~= "" then
+                        traitStr = rec.Trait
+                    end
                 else
                     uName = u
                 end
             elseif type(u) == "table" then
                 uName = tostring(u.UnitName or u.Name or "")
                 isShiny = (u.Shiny == true or u.IsShiny == true)
-                if (not isShiny) and type(u.UUID) == "string" and invUnits and type(invUnits[u.UUID]) == "table" then
+                if type(u.Trait) == "string" and u.Trait ~= "" then
+                    traitStr = u.Trait
+                end
+                if type(u.UUID) == "string" and invUnits and type(invUnits[u.UUID]) == "table" then
                     local rec = invUnits[u.UUID]
                     if uName == "" then uName = tostring(rec.UnitName or rec.Name or u.UUID) end
-                    isShiny = (rec.Shiny == true or rec.IsShiny == true)
+                    if not isShiny then isShiny = (rec.Shiny == true or rec.IsShiny == true) end
+                    if (not traitStr) and type(rec.Trait) == "string" and rec.Trait ~= "" then
+                        traitStr = rec.Trait
+                    end
                 end
             end
             if uName and uName ~= "" then
                 resolvedUnitCount[uName] = (resolvedUnitCount[uName] or 0) + 1
+                local suffix = traitStr and (" [" .. traitStr .. "]") or ""
                 if isShiny then
-                    table.insert(shinyDrops, "SHINY " .. uName)
-                    table.insert(parts, "**SHINY +1 " .. uName .. "**")
+                    table.insert(shinyDrops, "SHINY " .. uName .. suffix)
+                    table.insert(parts, "**SHINY +1 " .. uName .. suffix .. "**")
                 else
-                    table.insert(parts, "+1 " .. uName)
+                    table.insert(parts, "+1 " .. uName .. suffix)
                 end
                 if string.find(string.lower(uName), "beru", 1, true) then
-                    table.insert(beruDrops, isShiny and ("SHINY " .. uName) or uName)
+                    table.insert(beruDrops, isShiny and ("SHINY " .. uName .. suffix) or (uName .. suffix))
                 end
             end
         end
     end
+
+    local currencyTotals = {}
+    local itemTotals = {}
+    local extraParts = {}
 
     local function collectPool(pool)
         if type(pool) ~= "table" then return end
@@ -1287,16 +1368,19 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
                     if cat == "Items" then
                         local cnt = (type(v) == "number" and v > 0) and v
                             or (type(v) == "table" and math.max(1, tonumber(v.Count or v.Amount) or 1))
-                            or 1
-                        if keyStr == TARGET_T7_NAME then
-                            t7RewardCount = t7RewardCount + cnt
-                            table.insert(parts, string.format("**+%d %s**", cnt, keyStr))
-                        elseif type(v) == "number" and v > 0 then
-                            table.insert(parts, string.format("+%d %s", v, keyStr))
-                        elseif type(v) == "table" then
-                            table.insert(parts, string.format("+%d %s", cnt, keyStr))
-                        else
-                            table.insert(parts, keyStr)
+                            or 0
+                        if cnt > 0 then
+                            if keyStr == TARGET_T7_NAME then
+                                t7RewardCount = t7RewardCount + cnt
+                            end
+                            itemTotals[keyStr] = (itemTotals[keyStr] or 0) + cnt
+                        elseif type(v) == "string" and v ~= "" then
+                            table.insert(extraParts, v)
+                        end
+                    elseif cat == "Currencies" then
+                        local cnt = tonumber(v)
+                        if cnt and cnt > 0 then
+                            currencyTotals[keyStr] = (currencyTotals[keyStr] or 0) + cnt
                         end
                     elseif cat == "ShinyUnits" then
                         local cnt = (type(v) == "number" and v > 0) and v or 1
@@ -1308,7 +1392,7 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
                         end
                         if rem > 0 then
                             table.insert(shinyDrops, "SHINY " .. keyStr)
-                            table.insert(parts, string.format("**SHINY +%d %s**", rem, keyStr))
+                            table.insert(extraParts, string.format("**SHINY +%d %s**", rem, keyStr))
                             if string.find(string.lower(keyStr), "beru", 1, true) then
                                 table.insert(beruDrops, "SHINY " .. keyStr)
                             end
@@ -1322,15 +1406,11 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
                             cnt = cnt - used
                         end
                         if cnt > 0 then
-                            table.insert(parts, string.format("+%d %s", cnt, uKey))
+                            table.insert(extraParts, string.format("+%d %s", cnt, uKey))
                             if string.find(string.lower(uKey), "beru", 1, true) then
                                 table.insert(beruDrops, uKey)
                             end
                         end
-                    elseif type(v) == "number" and v > 0 then
-                        table.insert(parts, string.format("+%d %s", v, keyStr))
-                    elseif type(v) == "string" then
-                        table.insert(parts, v)
                     end
                 end
             end
@@ -1340,7 +1420,37 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, prof)
     collectPool(rewards)
     collectPool(starRewards)
 
-    return table.concat(parts, ", "), t7RewardCount, beruDrops, shinyDrops
+    local ordered = {}
+    if t7RewardCount > 0 then
+        table.insert(ordered, string.format("**+%d %s**", t7RewardCount, formatItemDisplayName(TARGET_T7_NAME)))
+    end
+    for _, s in ipairs(parts) do table.insert(ordered, s) end
+    for _, s in ipairs(extraParts) do table.insert(ordered, s) end
+
+    local curKeys = {}
+    for k in pairs(currencyTotals) do table.insert(curKeys, k) end
+    table.sort(curKeys)
+    for _, k in ipairs(curKeys) do
+        table.insert(ordered, string.format("+%s %s", fmtInt(currencyTotals[k]), k))
+    end
+
+    local itKeys = {}
+    for k in pairs(itemTotals) do
+        if k ~= TARGET_T7_NAME then
+            table.insert(itKeys, k)
+        end
+    end
+    table.sort(itKeys)
+    for _, k in ipairs(itKeys) do
+        local disp = formatItemDisplayName(k)
+        if k == "DreamKey" then
+            table.insert(ordered, string.format("**+%s %s**", fmtInt(itemTotals[k]), disp))
+        else
+            table.insert(ordered, string.format("+%s %s", fmtInt(itemTotals[k]), disp))
+        end
+    end
+
+    return table.concat(ordered, ", "), t7RewardCount, beruDrops, shinyDrops
 end
 
 local function hideQuickItemInventoryUI()
@@ -1521,21 +1631,49 @@ local function runMatchLoop()
 
             local waveNow = tonumber(gsGet("CurrentWave", highestWaveSeen)) or highestWaveSeen
             local maxWaves = tonumber(gsGet("MaxWaves", 15)) or 15
+            local baseHp = tonumber(gsGet("BaseHP", 0)) or 0
+            local baseMaxHp = tonumber(gsGet("BaseMaxHP", 3)) or 3
             local durSec = tonumber(elapsed) or (os.clock() - runStartAt)
             local portalName = tostring(gsGet("PortalName", TARGET_T6_NAME))
+            local portalLabel = formatPortalDisplayName(portalName)
+            local mapName = tostring(gsGet("MapName", "Ant Cave (Ruined)"))
             local challengeStr = tostring(gsGet("CurrentChallenges", ""))
             if challengeStr == "" then challengeStr = "None" end
+            local starCount = tonumber(stars) or 0
+            local xpGain = tonumber(xp) or 0
+            local isWin = (won == true)
 
             logLine(string.format(
-                "EndGame: %s | %s | W%d/%d | %s | Challenge: %s",
-                won and "VICTORY" or "DEFEAT", portalName, waveNow, maxWaves, fmtDuration(durSec), challengeStr
+                "EndGame: %s | %s | W%d/%d | %s | HP %d/%d | Stars=%d | Challenge: %s",
+                isWin and "VICTORY" or "DEFEAT", portalLabel, waveNow, maxWaves, fmtDuration(durSec), baseHp, baseMaxHp, starCount, challengeStr
             ))
 
             task.spawn(function()
                 local okMain, errMain = pcall(function()
-                    -- Wait briefly for DataAPIReplicator to sync new Inventory.Items
-                    task.wait(0.6)
+                    -- Wait briefly for DataAPIReplicator to sync new Inventory.Items & Inventory.Units
+                    task.wait(0.5)
                     local p = getLocalProfile()
+
+                    -- If unitDrops contains newly awarded unit UUIDs, wait up to ~1.0s for Inventory.Units replication
+                    if type(unitDrops) == "table" and #unitDrops > 0 then
+                        for _ = 1, 4 do
+                            local okI, inv = pcall(function() return p and p:GetField("Inventory") end)
+                            local invUnits = (okI and type(inv) == "table" and type(inv.Units) == "table") and inv.Units or nil
+                            local allFound = (invUnits ~= nil)
+                            if allFound then
+                                for _, u in ipairs(unitDrops) do
+                                    if type(u) == "string" and not invUnits[u] then
+                                        allFound = false
+                                        break
+                                    end
+                                end
+                            end
+                            if allFound then break end
+                            task.wait(0.25)
+                            p = getLocalProfile() or p
+                        end
+                    end
+
                     local rewardsText, t7RewardCount, beruDrops, shinyDrops = parseEndGameRewards(rewards, starRewards, unitDrops, p)
                     local newT7List, t6Count, t7Count = scanNewT7Portals(p)
 
@@ -1550,10 +1688,16 @@ local function runMatchLoop()
                     end
 
                     local totalNewT7 = math.max(t7RewardCount, #newT7List)
+                    local wrPct = math.floor((sessionWins / math.max(1, sessionWins + sessionLosses)) * 100 + 0.5)
                     local waveText = string.format(
-                        "%s · W%d/%d · %s\nChallenge: %s",
-                        won and "VICTORY" or "DEFEAT", waveNow, maxWaves, fmtDuration(durSec), challengeStr
+                        "%s · W%d/%d · %s · HP %d/%d\nChallenge: %s",
+                        isWin and "VICTORY" or "DEFEAT", waveNow, maxWaves, fmtDuration(durSec), baseHp, baseMaxHp, challengeStr
                     )
+
+                    local mainUrl = getWebhookUrl(false)
+                    local t7Url = getWebhookUrl(true)
+                    local distinctT7Hook = (mainUrl ~= nil and t7Url ~= nil and mainUrl ~= t7Url)
+                    local sentToMainChannel = false
 
                     if totalNewT7 > 0 then
                         sessionT7Drops = sessionT7Drops + totalNewT7
@@ -1566,6 +1710,9 @@ local function runMatchLoop()
                             waveText = waveText,
                             rewardsText = rewardsText,
                         })
+                        if not distinctT7Hook then
+                            sentToMainChannel = true
+                        end
                         if CONFIG.StopOnTier7 then
                             stopTriggeredByT7 = true
                             CONFIG.Enabled = false
@@ -1577,37 +1724,54 @@ local function runMatchLoop()
                             end
                             logLine("StopOnTier7 triggered -> pausing loop")
                         end
-                    elseif CONFIG.WebhookOnBeru and (#beruDrops > 0 or #shinyDrops > 0) then
-                        local dropNames = (#shinyDrops > 0) and table.concat(shinyDrops, ", ") or table.concat(beruDrops, ", ")
+                    end
+
+                    local hasShiny = (#shinyDrops > 0)
+                    local hasBeru = (#beruDrops > 0)
+                    local wantVictoryWH = isWin and (CONFIG.WebhookOnVictory or CONFIG.WebhookEveryRun)
+                    local wantDefeatWH = (not isWin) and (CONFIG.WebhookOnDefeat or CONFIG.WebhookEveryRun)
+                    local wantSpecialWH = hasShiny or (CONFIG.WebhookOnBeru and hasBeru)
+
+                    if (not sentToMainChannel) and (wantVictoryWH or wantDefeatWH or wantSpecialWH) then
+                        local title, color, contentText
                         local ping = getPingText()
                         local prefix = (ping ~= "") and (ping .. " ") or ""
-                        sendDiscordWebhookSync({
-                            title = (#shinyDrops > 0) and "SHINY UNIT DROP (ANT PORTAL)!" or "BERU DROPPED (ANT PORTAL)!",
-                            color = (#shinyDrops > 0) and 16766720 or 10181046,
+
+                        if hasShiny then
+                            title = string.format("SHINY DROP! %s — %s", portalLabel, isWin and "VICTORY" or "DEFEAT")
+                            color = 16766720 -- Gold
+                            contentText = prefix .. "**SHINY DROP:** " .. table.concat(shinyDrops, ", ") .. " on **" .. tostring(LocalPlayer.Name) .. "**!"
+                        elseif CONFIG.WebhookOnBeru and hasBeru then
+                            title = string.format("BERU DROPPED! %s — %s", portalLabel, isWin and "VICTORY" or "DEFEAT")
+                            color = 10181046 -- Purple
+                            contentText = "**BERU DROP:** " .. table.concat(beruDrops, ", ") .. " on **" .. tostring(LocalPlayer.Name) .. "**!"
+                        elseif isWin then
+                            title = string.format("%s — VICTORY", portalLabel)
+                            color = 3066993 -- Emerald Green
+                            contentText = nil
+                        else
+                            title = string.format("%s — DEFEAT (W%d)", portalLabel, waveNow)
+                            color = 15158332 -- Red
+                            contentText = nil
+                        end
+
+                        local okWh, reasonWh = sendDiscordWebhookSync({
+                            title = title,
+                            color = color,
                             fields = {
                                 { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-                                { name = "Unit Drop", value = "**" .. dropNames .. "**", inline = true },
-                                { name = "Run Info", value = waveText, inline = true },
-                                { name = "All Rewards", value = (rewardsText ~= "" and rewardsText or "N/A"), inline = false },
-                                { name = "Inventory / Balance", value = buildBalanceText(p), inline = false },
+                                { name = "Wave / Time", value = string.format("W%d/%d · %s · HP %d/%d", waveNow, maxWaves, fmtDuration(durSec), baseHp, baseMaxHp), inline = true },
+                                { name = "Session", value = string.format("W:%d / L:%d (%d%%) · #%d", sessionWins, sessionLosses, wrPct, sessionRuns), inline = true },
+                                { name = "Portal", value = string.format("Map: **%s**\nChallenge: **%s**", mapName, challengeStr), inline = true },
+                                { name = "Stars / XP", value = string.format("%d★ · +%s XP", starCount, fmtInt(xpGain)), inline = true },
+                                { name = "Portals Owned", value = string.format("T7: **%d** · T6: **%d**", t7Count, t6Count), inline = true },
+                                { name = "Rewards Collected", value = (rewardsText ~= "" and rewardsText or "None"), inline = false },
+                                { name = "Balance (Now)", value = buildBalanceText(p), inline = false },
                             },
-                            footer = { text = string.format("Ant Cave T6 Looper · Session T7: %d · W:%d / L:%d", sessionT7Drops, sessionWins, sessionLosses) },
+                            footer = { text = string.format("Ant Cave T6 Looper v1.1 · Session T7: %d · W:%d / L:%d", sessionT7Drops, sessionWins, sessionLosses) },
                             timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                        }, prefix .. "**DROP:** " .. dropNames .. " on **" .. tostring(LocalPlayer.Name) .. "**!")
-                    elseif CONFIG.WebhookEveryRun then
-                        sendDiscordWebhookSync({
-                            title = won and "Ant Cave T6 — VICTORY" or ("Ant Cave T6 — DEFEAT (W" .. tostring(waveNow) .. ")"),
-                            color = won and 3066993 or 15158332,
-                            fields = {
-                                { name = "Account", value = tostring(LocalPlayer.Name), inline = true },
-                                { name = "Run Info", value = waveText, inline = true },
-                                { name = "Session", value = string.format("W:%d / L:%d · T7: %d", sessionWins, sessionLosses, sessionT7Drops), inline = true },
-                                { name = "Rewards", value = (rewardsText ~= "" and rewardsText or "None"), inline = false },
-                                { name = "Balance", value = buildBalanceText(p), inline = false },
-                            },
-                            footer = { text = "Ant Cave T6 Looper" },
-                            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                        }, nil)
+                        }, contentText, false)
+                        logLine(string.format("EndGame Discord webhook (%s) -> %s", isWin and "VICTORY" or "DEFEAT", okWh and "SENT!" or ("FAILED: " .. tostring(reasonWh))))
                     end
                 end)
                 if not okMain then
@@ -1785,9 +1949,11 @@ end
 
 local pid = game.PlaceId
 logLine(string.format(
-    "Loaded v1.0 | PlaceId=%d | Webhook=%s | OnlyFriends=%s | AutoStart=%s | StopOnT7=%s",
+    "Loaded v1.1 | PlaceId=%d | Webhook=%s | OnVictory=%s | OnDefeat=%s | OnlyFriends=%s | AutoStart=%s | StopOnT7=%s",
     pid,
-    getWebhookUrl() and "SET" or "NONE",
+    getWebhookUrl(false) and "SET" or "NONE",
+    tostring(CONFIG.WebhookOnVictory),
+    tostring(CONFIG.WebhookOnDefeat),
     tostring(CONFIG.OnlyFriends),
     tostring(CONFIG.AutoStart),
     tostring(CONFIG.StopOnTier7)
