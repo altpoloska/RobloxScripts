@@ -1,5 +1,5 @@
 -- ============================================================================
--- ANIME REBORN — RUINED ANT CAVE T6 PORTAL LOOPER + VICTORY & T7 WEBHOOK (v1.1)
+-- ANIME REBORN — RUINED ANT CAVE T6 PORTAL LOOPER + VICTORY & T7 WEBHOOK (v1.2)
 -- Designed to run alongside your own in-game macro (ZERO unit/macro interference!)
 --
 -- What it does:
@@ -7,12 +7,16 @@
 --      opens it (Only Friends by default) and starts the portal automatically.
 --   2. MATCH: Leaves combat/placement/upgrades 100% to your in-game macro.
 --      Optionally fires StartVoteRequest so the portal starts right away.
---   3. ENDGAME + VICTORY & TIER 7 WEBHOOK: Sends a Discord embed on every
+--   3. 3D RENDER OFF + LOW-RAM GUARD (ON BY DEFAULT, like culling_games_extreme.lua):
+--      Solid black screen + Set3dRenderingEnabled(false) with silent 10-frame
+--      GC-flush pulse every 8s (prevents GPU/geometry RAM leak) + AssetWarmupOff +
+--      Workspace VFX/Lighting/Terrain/ViewportFrame stripper. Toggleable live in HUD!
+--   4. ENDGAME + VICTORY & TIER 7 WEBHOOK: Sends a Discord embed on every
 --      Victory (default ON) with portal/challenge, time, HP, stars, XP, full
 --      rewards (resolving unitDrops UUIDs for Beru/Shiny) & balance. Detects
 --      T7_RuinedAntCavePortal drops via both EndGame rewards AND Inventory.Items
 --      UUID diffing (extracting exact Challenge / Buff / Debuff rolls) with ping.
---   4. NEXT PORTAL LOOP: Votes GameFinish -> "Next", intercepts ChooseItem,
+--   5. NEXT PORTAL LOOP: Votes GameFinish -> "Next", intercepts ChooseItem,
 --      selects your next best T6_RuinedAntCavePortal (STRICTLY NEVER T7!),
 --      and loops seamlessly. Falls back to LobbyTeleport on defeat or timeout.
 --
@@ -24,14 +28,14 @@
 --   getgenv().webhookEveryRun = false     -- true = send on both Victory & Defeat
 --   getgenv().webhookOnBeru = true        -- highlight Beru / Shiny drops
 --   getgenv().tier7Webhook = "..."        -- optional separate webhook URL for Tier 7 alerts
+--   getgenv().disable3d = true            -- true = blackout + 3D render off + GC-flush pulse (default: true)
+--   getgenv().lowRam = true               -- true = AssetWarmupOff + ViewportFrame/VFX stripper (default: follows disable3d)
 --   getgenv().onlyFriends = true          -- private portal in Lobby
 --   getgenv().autoStart = true            -- auto-vote start inside Match
 --   getgenv().stopOnTier7 = false         -- true = pause/stop after T7 drop
 --   getgenv().allowLowerTiers = false     -- true = fallback T5->T1 if 0 T6 left
 --   getgenv().skipLocked = false          -- true = skip locked T6 portals
 --   getgenv().avoidChallenges = {}        -- e.g. { "DoubleHealth", "Mini Range" }
---   getgenv().disable3d = false           -- true = blackout + 3D render off
---   getgenv().lowRam = false              -- true = strip workspace visuals/VFX
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/altpoloska/RobloxScripts/main/Anime%20Reborn/AntPortalT6.lua"))()
 -- ============================================================================
 
@@ -111,6 +115,15 @@ local function readNumOpt(names, defaultVal)
     return defaultVal
 end
 
+local disable3dInit = readBoolOpt({ "disable3d", "Disable3D", "disable3D", "Disable3DRender" }, true)
+local lowRamExplicit = nil
+for _, k in ipairs({ "lowRam", "LowRam", "lowRAM", "LowRamMode" }) do
+    if type(env[k]) == "boolean" then
+        lowRamExplicit = env[k]
+        break
+    end
+end
+
 local CONFIG = {
     Enabled           = true,
     OnlyFriends       = readBoolOpt({ "onlyFriends", "OnlyFriends" }, true),
@@ -124,14 +137,21 @@ local CONFIG = {
     WebhookEveryRun   = readBoolOpt({ "webhookEveryRun", "WebhookEveryRun" }, false),
     AllowLowerTiers   = readBoolOpt({ "allowLowerTiers", "AllowLowerTiers" }, false),
     SkipLocked        = readBoolOpt({ "skipLocked", "SkipLocked" }, false),
-    Disable3DRender   = readBoolOpt({ "disable3d", "Disable3D", "disable3D" }, false),
-    LowRamMode        = readBoolOpt({ "lowRam", "LowRam", "lowRAM" }, false),
-    GcPulseOffSeconds = readNumOpt({ "gcPulseOffSeconds" }, 8.0),
+    Disable3DRender   = disable3dInit,
+    LowRamMode        = (lowRamExplicit == true) or ((lowRamExplicit ~= false) and disable3dInit),
+    GcPulseOffSeconds = readNumOpt({ "gcPulseOffSec", "gcPulseOffSeconds" }, 8.0),
     GcPulseFrames     = readNumOpt({ "gcPulseFrames" }, 10),
     NextTimeoutSec    = readNumOpt({ "nextTimeout", "NextTimeoutSec" }, 22.0),
     LogToFile         = readBoolOpt({ "logToFile", "LogToFile" }, true),
     LogFileName       = "ant_portal_t6_log.txt",
 }
+
+-- Early kill-switch before AssetWarmup starts preloading heavy kits/models
+if CONFIG.LowRamMode then
+    pcall(function()
+        ReplicatedStorage:SetAttribute("AssetWarmupOff", true)
+    end)
+end
 
 -- ============================================================================
 -- 2. LIFECYCLE, CLEANUP & HELPERS
@@ -368,17 +388,25 @@ local function sendDiscordWebhookSync(embed, contentText, preferTier7)
 end
 
 -- ============================================================================
--- 4. OPTIONAL LOW-RAM / DISABLE-3D GUARD (OFF BY DEFAULT)
+-- 4. LOW-RAM GUARD & 3D RENDER OFF + GC-FLUSH PULSE (MATCHING culling_games_extreme.lua)
 -- ============================================================================
+-- Permanent Set3dRenderingEnabled(false) starves Roblox's incremental GPU/geometry GC
+-- and leaks RAM over waves. Solution: blackout cover + Set3dRenderingEnabled(false)
+-- with a silent ~10-frame GC flush pulse every ~8s behind the black cover, plus
+-- AssetWarmupOff, ViewportFrame hiding, and non-destructive Workspace visual stripping.
 local lowRamStarted = false
 local gcPulseStarted = false
 
 local STRIP_CLASS_SET = {
-    ParticleEmitter = true, Beam = true, Trail = true, Fire = true,
-    Smoke = true, Sparkles = true, PointLight = true, SpotLight = true,
-    SurfaceLight = true, Highlight = true, Decal = true, Texture = true,
-    SurfaceAppearance = true, MeshPart = true, SpecialMesh = true,
+    ParticleEmitter = true,
+    Beam = true, Trail = true, Fire = true, Smoke = true, Sparkles = true,
+    PointLight = true, SpotLight = true, SurfaceLight = true, Highlight = true,
+    Decal = true, Texture = true, SurfaceAppearance = true,
+    MeshPart = true, SpecialMesh = true,
+    Shirt = true, Pants = true, ShirtGraphic = true,
     Sound = true,
+    Part = true, WedgePart = true, CornerWedgePart = true, TrussPart = true,
+    UnionOperation = true, SpawnLocation = true, Seat = true, VehicleSeat = true,
 }
 
 local function stripWorkspaceVisual(inst)
@@ -401,9 +429,23 @@ local function stripWorkspaceVisual(inst)
         inst.CastShadow = false
     elseif cls == "SpecialMesh" then
         inst.TextureId = ""
+    elseif cls == "Shirt" then
+        inst.ShirtTemplate = ""
+    elseif cls == "Pants" then
+        inst.PantsTemplate = ""
+    elseif cls == "ShirtGraphic" then
+        inst.Graphic = ""
     elseif cls == "Sound" then
         inst.Volume = 0
         pcall(inst.Stop, inst)
+    elseif inst:IsA("BasePart") then
+        inst.CastShadow = false
+    end
+end
+
+local function stripGuiViewport(inst)
+    if inst and inst:IsA("ViewportFrame") then
+        inst.Visible = false
     end
 end
 
@@ -415,10 +457,26 @@ local function startLowRamGuard()
     pcall(function()
         Lighting.GlobalShadows = false
         Lighting.FogEnd = 9e9
+        Lighting.EnvironmentDiffuseScale = 0
+        Lighting.EnvironmentSpecularScale = 0
         for _, ch in ipairs(Lighting:GetChildren()) do
             if ch:IsA("PostEffect") then
                 ch.Enabled = false
+            elseif ch:IsA("Atmosphere") then
+                ch.Density = 0
+            elseif ch:IsA("Sky") then
+                pcall(ch.Destroy, ch)
             end
+        end
+    end)
+    pcall(function()
+        local terrain = workspace:FindFirstChildOfClass("Terrain")
+        if terrain then
+            terrain.WaterWaveSize = 0
+            terrain.WaterWaveSpeed = 0
+            terrain.WaterReflectance = 0
+            terrain.WaterTransparency = 1
+            pcall(function() terrain.Decoration = false end)
         end
     end)
     pcall(function()
@@ -434,6 +492,20 @@ local function startLowRamGuard()
             pcall(stripWorkspaceVisual, inst)
         end
     end))
+    local pgui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
+    if pgui then
+        trackConn(pgui.DescendantAdded:Connect(function(inst)
+            if CONFIG.LowRamMode and inst:IsA("ViewportFrame") then
+                inst.Visible = false
+            end
+        end))
+        task.spawn(function()
+            for _, d in ipairs(pgui:GetDescendants()) do
+                if not alive then break end
+                pcall(stripGuiViewport, d)
+            end
+        end)
+    end
     task.spawn(function()
         local list = workspace:GetDescendants()
         for i = 1, #list do
@@ -461,8 +533,11 @@ local function setBlackoutVisible(show)
                 bg.Parent = pgui
 
                 local f = Instance.new("Frame")
+                f.Name = "Cover"
                 f.Size = UDim2.fromScale(1, 1)
-                f.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+                f.Position = UDim2.fromScale(0, 0)
+                f.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+                f.BackgroundTransparency = 0
                 f.BorderSizePixel = 0
                 f.Active = false
                 f.Parent = bg
@@ -488,6 +563,8 @@ local function start3dGcPulseLoop()
                     task.wait(0.25)
                 end
                 if alive and CONFIG.Disable3DRender then
+                    -- Silent 3D GC flush pulse behind blackout screen: lets Roblox execute incremental
+                    -- texture/geometry/material GC and flush OpenGL deferred-release buffers with ZERO flicker!
                     pcall(function() RunService:Set3dRenderingEnabled(true) end)
                     local maxFrames = math.max(4, math.floor(CONFIG.GcPulseFrames))
                     local deadline = os.clock() + 1.5
@@ -501,7 +578,7 @@ local function start3dGcPulseLoop()
             else
                 setBlackoutVisible(false)
                 pcall(function() RunService:Set3dRenderingEnabled(true) end)
-                task.wait(0.4)
+                task.wait(0.35)
             end
         end
     end)
@@ -868,7 +945,7 @@ local function buildHud(modeLabel)
 
     local main = Instance.new("Frame")
     main.Name = "Main"
-    main.Size = UDim2.fromOffset(278, 128)
+    main.Size = UDim2.fromOffset(308, 128)
     main.Position = UDim2.new(0, 14, 0, 68)
     main.BackgroundColor3 = Color3.fromRGB(16, 17, 23)
     main.BackgroundTransparency = 0.08
@@ -972,13 +1049,20 @@ local function buildHud(modeLabel)
         return b
     end
 
-    local toggleBtn = makeBtn("RUNNING", 0.0, 0.34, Color3.fromRGB(36, 132, 74))
-    local testWhBtn = makeBtn("TEST WH", 0.34, 0.36, Color3.fromRGB(170, 122, 24))
-    local stopBtn   = makeBtn("STOP", 0.70, 0.30, Color3.fromRGB(152, 46, 52))
+    local toggleBtn = makeBtn("RUNNING", 0.00, 0.27, Color3.fromRGB(36, 132, 74))
+    local renderBtn = makeBtn(
+        CONFIG.Disable3DRender and "3D: OFF" or "3D: ON",
+        0.27,
+        0.25,
+        CONFIG.Disable3DRender and Color3.fromRGB(120, 60, 190) or Color3.fromRGB(65, 95, 175)
+    )
+    local testWhBtn = makeBtn("TEST WH", 0.52, 0.26, Color3.fromRGB(170, 122, 24))
+    local stopBtn   = makeBtn("STOP", 0.78, 0.22, Color3.fromRGB(152, 46, 52))
 
     hudRefs.status = statusLbl
     hudRefs.detail = detailLbl
     hudRefs.toggle = toggleBtn
+    hudRefs.render = renderBtn
 
     -- Dragging
     local dragging, dragStart, startPos = false, nil, nil
@@ -1005,7 +1089,7 @@ local function buildHud(modeLabel)
     trackConn(minBtn.Activated:Connect(function()
         collapsed = not collapsed
         body.Visible = not collapsed
-        main.Size = collapsed and UDim2.fromOffset(278, 24) or UDim2.fromOffset(278, 128)
+        main.Size = collapsed and UDim2.fromOffset(308, 24) or UDim2.fromOffset(308, 128)
         minBtn.Text = collapsed and "+" or "-"
     end))
 
@@ -1014,6 +1098,21 @@ local function buildHud(modeLabel)
         toggleBtn.Text = CONFIG.Enabled and "RUNNING" or "PAUSED"
         toggleBtn.BackgroundColor3 = CONFIG.Enabled and Color3.fromRGB(36, 132, 74) or Color3.fromRGB(120, 92, 34)
         logLine(CONFIG.Enabled and "Resumed by user" or "Paused by user")
+    end))
+
+    trackConn(renderBtn.Activated:Connect(function()
+        CONFIG.Disable3DRender = not CONFIG.Disable3DRender
+        if CONFIG.Disable3DRender then
+            CONFIG.LowRamMode = true
+            startLowRamGuard()
+            setBlackoutVisible(true)
+        else
+            setBlackoutVisible(false)
+        end
+        pcall(function() RunService:Set3dRenderingEnabled(not CONFIG.Disable3DRender) end)
+        renderBtn.Text = CONFIG.Disable3DRender and "3D: OFF" or "3D: ON"
+        renderBtn.BackgroundColor3 = CONFIG.Disable3DRender and Color3.fromRGB(120, 60, 190) or Color3.fromRGB(65, 95, 175)
+        logLine(CONFIG.Disable3DRender and "3D render OFF (blackout + GC pulse)" or "3D render ON")
     end))
 
     trackConn(testWhBtn.Activated:Connect(function()
@@ -1942,15 +2041,21 @@ end
 -- ============================================================================
 -- 9. ENTRYPOINT
 -- ============================================================================
-startLowRamGuard()
+if CONFIG.LowRamMode then
+    startLowRamGuard()
+end
+start3dGcPulseLoop()
 if CONFIG.Disable3DRender then
-    start3dGcPulseLoop()
+    setBlackoutVisible(true)
+    pcall(function() RunService:Set3dRenderingEnabled(false) end)
 end
 
 local pid = game.PlaceId
 logLine(string.format(
-    "Loaded v1.1 | PlaceId=%d | Webhook=%s | OnVictory=%s | OnDefeat=%s | OnlyFriends=%s | AutoStart=%s | StopOnT7=%s",
+    "Loaded v1.2 | PlaceId=%d | 3D=%s | LowRAM=%s | Webhook=%s | OnVictory=%s | OnDefeat=%s | OnlyFriends=%s | AutoStart=%s | StopOnT7=%s",
     pid,
+    CONFIG.Disable3DRender and "OFF" or "ON",
+    tostring(CONFIG.LowRamMode),
     getWebhookUrl(false) and "SET" or "NONE",
     tostring(CONFIG.WebhookOnVictory),
     tostring(CONFIG.WebhookOnDefeat),
