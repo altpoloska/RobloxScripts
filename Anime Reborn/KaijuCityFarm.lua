@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Upstream Killbox + Daily Rerolls v2.2
+    Anime Reborn — Kaiju City (Beast Trials) Upstream Killbox + Daily Rerolls v2.3
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -889,7 +889,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.2 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju v2.3 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -1154,7 +1154,7 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
                 description = string.format("**Beast Trials — Kaiju City** · %s · Wave %d/30", activeDiff, STATE.Wave),
                 color = color,
                 fields = fields,
-                footer = { text = "PoloskaHub · Kaiju City v2.2 (" .. CONFIG.Strategy .. ")" },
+                footer = { text = "PoloskaHub · Kaiju City v2.3 (" .. CONFIG.Strategy .. ")" },
                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             }
         }
@@ -2310,13 +2310,10 @@ local function runMatchLoop()
                 end
             end
 
-            -- 3. Speed & Chaos Controller (2x on W1 -> Chaos W2..W29 -> 2x on Wave 30! Auto-drops to 2x if BaseHP took a leak!)
+            -- 3. Speed & Chaos Controller (2x on W1 -> full Chaos W2..W29 -> 2x on Wave 30!)
             local cmdrModels = commanderSlot and getPlacedBySlot(commanderSlot) or {}
             local earlyDefenseUp = (#cmdrModels > 0) and (STATE.Class ~= "Commander" or STATE.CommanderDone or getUnitUpgradeLevel(cmdrModels[1]) >= 4)
-            local baseHP = tonumber(gsGet("BaseHP", 3)) or 3
-            local baseMaxHP = tonumber(gsGet("BaseMaxHP", 3)) or 3
-            local leaked = (baseHP < baseMaxHP)
-            local wantChaos = CONFIG.AutoChaos and earlyDefenseUp and (not leaked) and (w >= CONFIG.ChaosStartWave) and (w < CONFIG.ChaosStopWave)
+            local wantChaos = CONFIG.AutoChaos and earlyDefenseUp and (w >= CONFIG.ChaosStartWave) and (w < CONFIG.ChaosStopWave)
             applySpeedAndChaos(2, wantChaos)
 
             -- Fallback CanSkip poll (catches mid-match script injection)
