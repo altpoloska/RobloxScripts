@@ -828,6 +828,8 @@ end
 -- 1C. AUTO-REDEEM CODES (LOBBY — VERIFIED VIA WindowManager.Windows.Codes.lua)
 -- ============================================================================
 local DEFAULT_CODES = {
+    "BeastTrials!",
+    "Update 13.5!",
     "CullingGames",
     "BalanceFix",
     "Redemption",
