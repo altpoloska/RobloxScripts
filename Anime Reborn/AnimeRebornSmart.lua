@@ -1730,6 +1730,32 @@ local function startUltraFpsBoost()
     -- Match-only aggressive visual/CPU stripping (NEVER touches Lobby JJKEventArea/EventPods!)
     if game.PlaceId ~= MATCH_PLACE_ID then return end
 
+    -- 0) Disable Anime Reborn's built-in 14-minute AFKRejoin (prevents forced AutoPlayPersistence rejoin!)
+    task.spawn(function()
+        for _ = 1, 10 do
+            if not alive then break end
+            local okOff, done = pcall(function()
+                local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                local lgs = pg and pg:FindFirstChild("LocalGUIServices")
+                local sd = lgs and lgs:FindFirstChild("SideDock")
+                local ap = sd and sd:FindFirstChild("AutoPlay")
+                local cfgMod = ap and ap:FindFirstChild("Config")
+                if cfgMod and cfgMod:IsA("ModuleScript") then
+                    local cfg = require(cfgMod)
+                    if type(cfg) == "table" and type(cfg.updateGeneral) == "function" then
+                        cfg.updateGeneral(function(g)
+                            g.afkRejoin = false
+                        end)
+                        return true
+                    end
+                end
+                return false
+            end)
+            if okOff and done then break end
+            task.wait(2.0)
+        end
+    end)
+
     -- 1) PlacementCheck-safe Map visual hide + Debris/Terrain clear:
     --    Workspace.Map BaseParts keep CanQuery/CanCollide intact (so PlacementCheck.check() matches server 100%)
     --    while Transparency = 1 removes 100% of GPU draw calls!

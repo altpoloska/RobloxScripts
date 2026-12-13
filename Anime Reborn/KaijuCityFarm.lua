@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.7
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.8
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -276,9 +276,10 @@ local STATE = {
     ExtermUsed     = false,
     MushroomsTotal = 0,
     MushroomsCleared = 0,
-    MatchStarted   = false,
-    MatchEnded     = false,
-    RunStartClock  = os.clock(),
+    MatchStarted         = false,
+    MatchEnded           = false,
+    MatchEndedAt         = 0,
+    RunStartClock        = os.clock(),
     SessionRuns    = 0,
     SessionWins    = 0,
     TotalRunSec    = 0,
@@ -497,25 +498,28 @@ local function applyUltraFpsBoost()
             end
             local mapFolder = Workspace:FindFirstChild("Map")
             if mapFolder then
-                for _, subName in ipairs({ "Props", "RoadStuff", "Buildings", "PathTiles", "VFX", "Portals" }) do
-                    local sub = mapFolder:FindFirstChild(subName)
-                    if sub then
-                        pcall(function() sub:Destroy() end)
-                    end
-                end
-                local parts = mapFolder:FindFirstChild("Parts")
-                if parts then
-                    for _, d in ipairs(parts:GetDescendants()) do
+                -- Hide Map visuals via Transparency = 1 (0 GPU draw calls, while keeping Map.Portals / Map.PathTiles / Map.Parts
+                -- intact so KaijuRaid wave-10/20/Restart & PlacementCheck never throw nil errors!)
+                local list = mapFolder:GetDescendants()
+                for i = 1, #list do
+                    if not alive then break end
+                    local d = list[i]
+                    if d and d.Parent then
                         if d:IsA("BasePart") then
                             pcall(function()
-                                d.Material = Enum.Material.SmoothPlastic
+                                d.Transparency = 1
                                 d.CastShadow = false
+                                d.Material = Enum.Material.SmoothPlastic
                                 d.Reflectance = 0
                             end)
-                        elseif d:IsA("Texture") or d:IsA("Decal") or d:IsA("SurfaceAppearance") then
+                        elseif d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance")
+                            or d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail")
+                            or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles")
+                            or d:IsA("PointLight") or d:IsA("SpotLight") or d:IsA("SurfaceLight") then
                             pcall(function() d:Destroy() end)
                         end
                     end
+                    if (i % 400) == 0 then task.wait() end
                 end
             end
         end)
@@ -1125,7 +1129,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.7 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju v2.8 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -2343,6 +2347,9 @@ local function applySpeedAndChaos(wantSpeed, wantChaos)
         if not _tutorialSkipped then
             payload.SeenKaijuCityTutorial = true
             payload.ChaosEnemyCap = 250
+            payload.AutoReplay = false
+            payload.AutoNext = false
+            payload.SkipEndRewards = true
             if CONFIG.FpsBoost or CONFIG.LowRamMode then
                 -- Verified Anime Reborn built-in Performance + Zero-VFX settings (ReplicatedStorage.Libs.SettingsUI)
                 payload.LowGFX = true
@@ -2603,7 +2610,35 @@ local function runMatchLoop()
     STATE.RunStartClock = os.clock()
     STATE.MatchEnded = false
     STATE.RunStartBeastInv = countInventoryItem("BeastCrystal")
-    logLine("Match detected — initializing Kaiju City Ultra-FPS Boss-Slayer v2.7...")
+    logLine("Match detected — initializing Kaiju City Ultra-FPS Boss-Slayer v2.8...")
+
+    -- Disable Anime Reborn's built-in 14-minute AFKRejoin (AutoPlay.Idle calls AutoPlayPersistence:InvokeServer("rejoin")
+    -- whenever no keyboard InputBegan occurs — VirtualUser does NOT reset it! Verified: SettingsUI L1050-1085).
+    task.spawn(function()
+        for _ = 1, 10 do
+            if not alive then break end
+            local okOff, done = pcall(function()
+                local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                local lgs = pg and pg:FindFirstChild("LocalGUIServices")
+                local sd = lgs and lgs:FindFirstChild("SideDock")
+                local ap = sd and sd:FindFirstChild("AutoPlay")
+                local cfgMod = ap and ap:FindFirstChild("Config")
+                if cfgMod and cfgMod:IsA("ModuleScript") then
+                    local cfg = require(cfgMod)
+                    if type(cfg) == "table" and type(cfg.updateGeneral) == "function" then
+                        cfg.updateGeneral(function(g)
+                            g.afkRejoin = false
+                        end)
+                        logLine("Disabled in-game 14m AFKRejoin (prevents forced server reconnects!)")
+                        return true
+                    end
+                end
+                return false
+            end)
+            if okOff and done then break end
+            task.wait(2.0)
+        end
+    end)
 
     local events = ReplicatedStorage:WaitForChild("Events", 20)
     local kaijuFolder = ReplicatedStorage:WaitForChild("KaijuRaid", 20)
@@ -2709,6 +2744,7 @@ local function runMatchLoop()
     local function handleRunEnd(wonArg, matchTime, rewardsTbl, starRewardsTbl, unitsTbl, xpArg)
         if STATE.MatchEnded then return end
         STATE.MatchEnded = true
+        STATE.MatchEndedAt = os.clock()
         STATE.Phase = "EndGame"
         STATE.SessionRuns += 1
         local dur = tonumber(matchTime) or math.max(1, os.clock() - STATE.RunStartClock)
@@ -2828,17 +2864,33 @@ local function runMatchLoop()
                     return
                 end
 
+                -- Wait up to 4s for ReplicatedStorage.Votes.GameFinish before voting Restart (prevents dropped votes!)
                 local voteEv = events and events:FindFirstChild("VoteEvent")
-                for attempt = 1, 10 do
+                local waitV = os.clock() + 4.0
+                while alive and os.clock() < waitV do
+                    local vf = ReplicatedStorage:FindFirstChild("Votes")
+                    if vf and vf:FindFirstChild("GameFinish") then break end
+                    task.wait(0.15)
+                end
+
+                for attempt = 1, 8 do
                     if not alive or not CONFIG.Enabled then break end
-                    logLine("Voting GameFinish -> Restart (attempt " .. attempt .. ")...")
-                    if voteEv then
-                        pcall(function() voteEv:FireServer("GameFinish", "Restart") end)
-                    end
-                    task.wait(1.2)
                     if getWave() <= 1 and gsGet("GameFinished", false) ~= true then
                         break
                     end
+                    local alreadyVoted = false
+                    pcall(function()
+                        local vf = ReplicatedStorage:FindFirstChild("Votes")
+                        local gf = vf and vf:FindFirstChild("GameFinish")
+                        local pv = gf and gf:FindFirstChild("PlayerVote")
+                        local myV = pv and pv:FindFirstChild(LocalPlayer.Name)
+                        if myV and myV.Value == "Restart" then alreadyVoted = true end
+                    end)
+                    if not alreadyVoted and voteEv then
+                        logLine("Voting GameFinish -> Restart (in-server retry, attempt " .. attempt .. ")...")
+                        pcall(function() voteEv:FireServer("GameFinish", "Restart") end)
+                    end
+                    task.wait(1.2)
                 end
                 replayScheduled = false
             end)
@@ -2963,14 +3015,18 @@ local function runMatchLoop()
             tryMapSlotbar()
         end
 
-        -- Detect seamless in-server Replay reset (Wave drops from >5 back to 0/1)
-        if lastWaveSeen >= 5 and w <= 1 and gsGet("GameFinished", false) ~= true then
+        -- Detect seamless in-server Replay reset (immune to CurrentWave/GameFinished replication order!)
+        local finishedNow = (gsGet("GameFinished", false) == true)
+        if (not finishedNow) and w <= 1 and (
+            lastWaveSeen >= 5
+            or (STATE.MatchEnded and (os.clock() - (STATE.MatchEndedAt or 0)) >= 1.5)
+        ) then
             logLine("New replayed run detected — resetting run state!")
             resetPerRunState()
         end
         lastWaveSeen = w
 
-        if gsGet("GameFinished", false) == true and not STATE.MatchEnded then
+        if finishedNow and not STATE.MatchEnded then
             handleRunEnd(nil, nil, nil, nil, nil)
         end
 
