@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Nightmare + Daily Rerolls Auto-Farm v1.2
+    Anime Reborn — Kaiju City (Beast Trials) Turbo Spawn-Camp + Daily Rerolls v2.0
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -111,16 +111,22 @@ for _, k in ipairs({ "lowRam", "LowRam", "lowRAM", "LowRamMode" }) do
     end
 end
 
+local strategyInit = readStrOpt({ "strategy", "Strategy" }, "SpawnCamp")
+local isSpawnCampDefault = (string.lower(strategyInit) ~= "safe")
+
 local CONFIG = {
     Enabled             = true,
+    Strategy            = isSpawnCampDefault and "SpawnCamp" or "Safe",
     FarmDailyRerolls    = readBoolOpt({ "farmDailyRerolls", "FarmDailyRerolls", "autoDailyRerolls", "AutoDailyRerolls" }, true),
     AfterDailyCap       = readStrOpt({ "afterDailyCap", "AfterDailyCap" }, "Nightmare"),
     Difficulty          = readStrOpt({ "difficulty", "Difficulty", "kaijuDifficulty" }, "Nightmare"),
     KaijuClass          = readStrOpt({ "kaijuClass", "KaijuClass", "class", "Class" }, "Commander"),
     CommanderTarget     = readStrOpt({ "commanderTarget", "CommanderTarget" }, "Gojo"),
     AutoChaos           = readBoolOpt({ "autoChaos", "AutoChaos", "chaosMode", "ChaosMode" }, true),
-    ChaosStartWave      = readNumOpt({ "chaosStartWave", "ChaosStartWave" }, 3),
-    ChaosStopWave       = readNumOpt({ "chaosStopWave", "ChaosStopWave" }, 29),
+    ChaosStartWave      = readNumOpt({ "chaosStartWave", "ChaosStartWave" }, isSpawnCampDefault and 2 or 3),
+    ChaosStopWave       = readNumOpt({ "chaosStopWave", "ChaosStopWave" }, isSpawnCampDefault and 31 or 29),
+    SkipSlowers         = readBoolOpt({ "skipSlowers", "SkipSlowers" }, isSpawnCampDefault),
+    SkipGoldenMushroom  = readBoolOpt({ "skipGoldenMushroom", "SkipGoldenMushroom" }, isSpawnCampDefault),
     AutoSkip            = readBoolOpt({ "autoSkip", "AutoSkip" }, true),
     AutoStart           = readBoolOpt({ "autoStart", "AutoStart" }, true),
     AutoReplay          = readBoolOpt({ "autoReplay", "AutoReplay" }, true),
@@ -173,14 +179,14 @@ local DEFAULT_CODES = {
     "RlxSage",
 }
 
--- Verified optimal 30-SP Nightmare Suit tree (KaijuRaid.Balance):
--- Tier 1 (cost 2, pick 3/4): Efficiency, Muscles, Neural -> unlocks Tier 2 (needs 3)
--- Tier 2 (cost 3, pick 2/5): Core (+40% Boss/Elite), Precision (+25% Crit) -> unlocks Tier 3 (needs 5)
--- Tier 3 (cost 4, pick 2/4): Overdrive (+55% Crit DMG), Adaptive (+45% DMG to type)
+-- Verified optimal 30-SP Nightmare Speedrun Suit tree (KaijuRaid.Balance):
+-- Tier 1 (cost 2, pick 3 -> unlocks T2): Muscles (+10% DMG), Neural (-5% SPA), Efficiency (+10% kill Yen)
+-- Tier 2 (cost 3, pick 2 -> unlocks T3): Core (+20%/R Boss/Elite), Precision (+15% Crit)
+-- Tier 3 (cost 4): Overdrive (up to +35% Crit DMG), Adaptive (+25% DMG vs type)
 local SUIT_BUILD_ORDER = {
-    { id = "Efficiency", targetRank = 1, cost = 2 },
     { id = "Muscles",    targetRank = 1, cost = 2 },
     { id = "Neural",     targetRank = 1, cost = 2 },
+    { id = "Efficiency", targetRank = 1, cost = 2 },
     { id = "Core",       targetRank = 1, cost = 3 },
     { id = "Precision",  targetRank = 1, cost = 3 },
     { id = "Overdrive",  targetRank = 1, cost = 4 },
@@ -195,7 +201,20 @@ local SUIT_BUILD_ORDER = {
     { id = "Precision",  targetRank = 3, cost = 3 },
 }
 
--- Verified 6 GroundPlacement spots around the 3-path convergence trunk:
+-- Verified 3-Lane Spawn-Camp spots (ALL on GroundPlacements & CLEAR of PathClearance):
+--   Eliminates ~120s+ of enemy walking across 266 / 228 / 158 stud lanes!
+local SPAWN_SPOTS = {
+    Spawn1A = Vector3.new(-120.0, 12.30, -472.0), -- 6.0 studs from Spawn 1 (Gohun W1 opener)
+    Spawn1B = Vector3.new(-132.0, 12.30, -470.0), -- 6.3 studs from Spawn 1 (Commander Gojo)
+    Spawn1C = Vector3.new(-130.0, 12.30, -463.0), -- 8.3 studs from Spawn 1 (Speedcart -15% on Gohu+Gojo)
+    Spawn1D = Vector3.new(-138.0, 12.30, -464.0), -- 8.1 studs from Speedcart, 8.5 from Gojo (+35% share!) -> Gohu
+    Spawn2A = Vector3.new(  35.0, 12.30, -332.0), -- 5.9 studs from Spawn 2 (Dragon Emperor [Hybrid] / SoloWoo)
+    Spawn2B = Vector3.new(  25.0, 12.30, -336.0), -- 6.1 studs from Spawn 2 (Kafka / Delta / Extra)
+    Spawn3A = Vector3.new(-189.0, 12.30, -313.0), -- 5.8 studs from Spawn 3 (Solo Woo [MONARCH] / DioOH)
+    Spawn3B = Vector3.new(-189.0, 12.30, -305.0), -- 6.0 studs from Spawn 3 (Gohun [Beast] relocated Hybrid!)
+}
+
+-- Safe-mode convergence spots around the 3-path shared trunk:
 --   All 6: onPad = true, PathClearance >= 10.1 studs, non-overlapping,
 --   and ALL 5 combat units sit <= 13.5 studs from Speedcart (15-stud -15% upgrade discount!)
 --   and Gohu sits 6.0 studs from Commander Gojo (+35% DMG/Range/Crit share!).
@@ -254,6 +273,7 @@ local STATE = {
     DioTSFiredW30  = false,
     JuliusFiredW30 = false,
     ExtermFiredW30 = false,
+    GohunRelocated = false,
 }
 
 local function trackConn(c)
@@ -827,7 +847,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju City Daily v1.2"
+    title.Text = "PoloskaHub · Kaiju Turbo v2.0 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -1027,7 +1047,7 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
                 description = string.format("**Beast Trials — Kaiju City** · %s · Wave %d/30", activeDiff, STATE.Wave),
                 color = color,
                 fields = fields,
-                footer = { text = "PoloskaHub · Kaiju City Daily Auto-Farm v1.2" },
+                footer = { text = "PoloskaHub · Kaiju City Turbo v2.0 (" .. CONFIG.Strategy .. ")" },
                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             }
         }
@@ -1400,8 +1420,14 @@ local function classifyUnit(unitName, displayName, cfg)
         return "Farm"
     elseif string.find(s, "gojo") or string.find(s, "gaju") then
         return "Gojo"
+    elseif string.find(s, "gohan") or string.find(s, "gohun") then
+        return "Gohun"
     elseif string.find(s, "goku") or string.find(s, "gohu") then
         return "Gohu"
+    elseif string.find(s, "kaido") or string.find(s, "dragon emperor") then
+        return "Kaido"
+    elseif string.find(s, "gamma") or string.find(s, "delta brothers") then
+        return "Delta"
     elseif string.find(s, "jinwoo") or string.find(s, "jin woo") or string.find(s, "solo woo") then
         return "SoloWoo"
     elseif string.find(s, "dio") or string.find(s, "io from heaven") then
@@ -1768,6 +1794,17 @@ end
 -- ============================================================================
 -- 9. MUSHROOM AUTO-CLEANER (WHEN CLASS ~= "Destroyer")
 -- ============================================================================
+local function sellUnitModel(model)
+    local unitRemote = getUnitRemote()
+    if not (unitRemote and model and model.Parent) then return false end
+    pcall(function() unitRemote:FireServer("Sell", { unit = model }) end)
+    local t0 = os.clock()
+    while alive and model.Parent and (os.clock() - t0) < 1.0 do
+        task.wait(0.05)
+    end
+    return model.Parent == nil
+end
+
 local function clearMushroomsStep()
     if not CONFIG.AutoMushrooms then return end
     if STATE.Class == "Destroyer" then return end
@@ -1786,35 +1823,39 @@ local function clearMushroomsStep()
     for _, shroom in ipairs(children) do
         if not alive or not CONFIG.Enabled or STATE.Class == "Destroyer" then break end
         if shroom and shroom.Parent == folder then
-            local prompt = shroom:FindFirstChildWhichIsA("ProximityPrompt", true)
-            local part = (shroom:IsA("BasePart") and shroom) or shroom:FindFirstChildWhichIsA("BasePart", true)
-            if prompt and part then
-                pcall(function()
-                    hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 2.5, 3.0))
-                end)
-                task.wait(0.06)
-                -- Fast path: executor fireproximityprompt
-                if type(fireproximityprompt) == "function" then
+            -- In SpawnCamp speedrun mode, Golden mushroom (+50% enemy speed) actually SPEEDS UP clears!
+            local mType = string.lower(tostring(shroom:GetAttribute("Type") or shroom:GetAttribute("MushroomType") or shroom.Name))
+            if CONFIG.SkipGoldenMushroom and string.find(mType, "golden", 1, true) then
+                -- Leave Golden mushroom alive for +50% mob speed!
+            else
+                local prompt = shroom:FindFirstChildWhichIsA("ProximityPrompt", true)
+                local part = (shroom:IsA("BasePart") and shroom) or shroom:FindFirstChildWhichIsA("BasePart", true)
+                if prompt and part then
                     pcall(function()
-                        prompt.HoldDuration = 0
-                        fireproximityprompt(prompt)
+                        hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 2.5, 3.0))
                     end)
-                else
-                    -- Fallback: InputHoldBegin/End or VirtualInputManager E hold
-                    pcall(function() prompt:InputHoldBegin() end)
-                    task.wait((tonumber(prompt.HoldDuration) or 1.0) + 0.12)
-                    pcall(function() prompt:InputHoldEnd() end)
-                end
-                local wt = os.clock()
-                while shroom.Parent == folder and (os.clock() - wt) < 1.35 do
+                    task.wait(0.03)
                     if type(fireproximityprompt) == "function" then
-                        pcall(fireproximityprompt, prompt)
+                        pcall(function()
+                            prompt.HoldDuration = 0
+                            fireproximityprompt(prompt)
+                        end)
+                    else
+                        pcall(function() prompt:InputHoldBegin() end)
+                        task.wait((tonumber(prompt.HoldDuration) or 1.0) + 0.08)
+                        pcall(function() prompt:InputHoldEnd() end)
                     end
-                    task.wait(0.12)
-                end
-                if shroom.Parent ~= folder then
-                    STATE.MushroomsCleared += 1
-                    clearedAny = true
+                    local wt = os.clock()
+                    while shroom.Parent == folder and (os.clock() - wt) < 0.45 do
+                        if type(fireproximityprompt) == "function" then
+                            pcall(fireproximityprompt, prompt)
+                        end
+                        task.wait(0.06)
+                    end
+                    if shroom.Parent ~= folder then
+                        STATE.MushroomsCleared += 1
+                        clearedAny = true
+                    end
                 end
             end
         end
@@ -1989,10 +2030,9 @@ local function runMatchLoop()
         if CONFIG.AutoReplay and not replayScheduled then
             replayScheduled = true
             task.spawn(function()
-                -- Allow 1.5s for DataAPIReplicatorField to replicate updated Quests.KaijuRaid.Crystals & Quests
-                task.wait(1.5)
-                pcall(autoClaimDailyAndQuests, false)
-                task.wait(0.8)
+                -- Fast 0.7s wait for DataAPIReplicatorField + background quest claims
+                task.wait(0.7)
+                task.spawn(autoClaimDailyAndQuests, false)
 
                 local curDiff = getActiveDifficulty()
                 local targetDiff, reason = chooseTargetDifficulty(nil)
@@ -2011,14 +2051,13 @@ local function runMatchLoop()
                 end
 
                 local voteEv = events and events:FindFirstChild("VoteEvent")
-                for attempt = 1, 8 do
+                for attempt = 1, 10 do
                     if not alive or not CONFIG.Enabled then break end
                     logLine("Voting GameFinish -> Restart (attempt " .. attempt .. ")...")
                     if voteEv then
                         pcall(function() voteEv:FireServer("GameFinish", "Restart") end)
                     end
-                    task.wait(2.5)
-                    -- If Wave reset back to 0/1 and GameFinished cleared, new run started!
+                    task.wait(1.2)
                     if getWave() <= 1 and gsGet("GameFinished", false) ~= true then
                         break
                     end
@@ -2091,6 +2130,7 @@ local function runMatchLoop()
         STATE.DioTSFiredW30 = false
         STATE.JuliusFiredW30 = false
         STATE.ExtermFiredW30 = false
+        STATE.GohunRelocated = false
         table.clear(STATE.ActiveCooldown)
         _lastChaosSent = nil
         _lastChaosRetry = 0
@@ -2201,11 +2241,14 @@ local function runMatchLoop()
                 end
             end
 
-            -- 6. PLACEMENT & UPGRADE STATE MACHINE (TAILORED FOR YOUR EXACT TEAM)
+            -- 6. PLACEMENT & UPGRADE STATE MACHINE (SPAWNCAMP TURBO vs SAFE CONVERGENCE)
             STATE.Phase = string.format("Wave %d", w)
             local farmSlot   = byRole.Farm
             local gojoSlot   = byRole.Gojo
             local gohuSlot   = byRole.Gohu
+            local gohunSlot  = byRole.Gohun
+            local kaidoSlot  = byRole.Kaido
+            local deltaSlot  = byRole.Delta
             local dioSlot    = byRole.Dio
             local juliusSlot = byRole.Julius
             local sjwSlot    = byRole.SoloWoo
@@ -2214,21 +2257,55 @@ local function runMatchLoop()
             local farms   = farmSlot   and getPlacedBySlot(farmSlot)   or {}
             local gojos   = gojoSlot   and getPlacedBySlot(gojoSlot)   or {}
             local gohus   = gohuSlot   and getPlacedBySlot(gohuSlot)   or {}
+            local gohuns  = gohunSlot  and getPlacedBySlot(gohunSlot)  or {}
+            local kaidos  = kaidoSlot  and getPlacedBySlot(kaidoSlot)  or {}
+            local deltas  = deltaSlot  and getPlacedBySlot(deltaSlot)  or {}
             local dios    = dioSlot    and getPlacedBySlot(dioSlot)    or {}
             local juliuss = juliusSlot and getPlacedBySlot(juliusSlot) or {}
             local sjws    = sjwSlot    and getPlacedBySlot(sjwSlot)    or {}
             local kafkas  = kafkaSlot  and getPlacedBySlot(kafkaSlot)  or {}
 
-            -- Step A: Wave 1 — Place Speedcart immediately (563¥), HOLD remaining Yen for Gojo (4,000¥)!
+            local useSpawnCamp = (CONFIG.Strategy == "SpawnCamp")
+            -- Count Hybrid/Air combat units: only move Gohu up to Spawn 1 if all 3 lanes have Air/Hybrid coverage!
+            local airUnitCount = 0
+            for idx = 1, 6 do
+                local s = slots[idx]
+                if s and s.role ~= "Farm" then
+                    local ut = string.lower(tostring(s.unitType or ""))
+                    local pt = string.lower(tostring(s.placementType or ""))
+                    if ut == "hybrid" or ut == "air" or pt == "air" or s.role == "Gohu" or s.role == "Gohun" or s.role == "Kaido" then
+                        airUnitCount += 1
+                    end
+                end
+            end
+            local full3LaneAir = useSpawnCamp and (airUnitCount >= 3)
+
+            local spotFarm   = full3LaneAir and SPAWN_SPOTS.Spawn1C or ROLE_SPOTS.Farm
+            local spotGojo   = useSpawnCamp and SPAWN_SPOTS.Spawn1B or ROLE_SPOTS.Gojo
+            local spotGohu   = full3LaneAir and SPAWN_SPOTS.Spawn1D or ROLE_SPOTS.Gohu
+            local spotKaido  = useSpawnCamp and SPAWN_SPOTS.Spawn2A or ROLE_SPOTS.Extra1
+            local spotSjw    = useSpawnCamp and (kaidoSlot and SPAWN_SPOTS.Spawn3A or SPAWN_SPOTS.Spawn2A) or ROLE_SPOTS.SoloWoo
+            local spotDio    = useSpawnCamp and (kaidoSlot and SPAWN_SPOTS.Spawn3B or SPAWN_SPOTS.Spawn3A) or ROLE_SPOTS.Dio
+            local spotJulius = useSpawnCamp and SPAWN_SPOTS.Spawn2B or ROLE_SPOTS.Julius
+
+            -- Step A: Wave 1 — Place Speedcart immediately (563¥) + Gohun [Beast] (1,250¥) at Spawn 1!
             if farmSlot and #farms < farmSlot.maxPlace and yen >= farmSlot.placePrice then
-                placeUnitAt(farmSlot, ROLE_SPOTS.Farm)
+                placeUnitAt(farmSlot, spotFarm)
                 yen = getMoney()
                 farms = getPlacedBySlot(farmSlot)
             end
+            if useSpawnCamp and gohunSlot and #gohuns == 0 and not STATE.GohunRelocated and yen >= gohunSlot.placePrice then
+                local m = placeUnitAt(gohunSlot, SPAWN_SPOTS.Spawn1A)
+                if m then
+                    setUnitPriority(m, "First")
+                    gohuns = getPlacedBySlot(gohunSlot)
+                    yen = getMoney()
+                end
+            end
 
-            -- Step B: Wave 2 — Place Gojo [Reborn] (4,000¥) ASAP & IMMEDIATELY Commander-max him!
+            -- Step B: Wave 2 — Place Gojo [Limitless/Reborn] (4,000¥) right at Spawn 1B & Commander FREE-MAX!
             if gojoSlot and #gojos < gojoSlot.maxPlace and yen >= gojoSlot.placePrice then
-                local m = placeUnitAt(gojoSlot, ROLE_SPOTS.Gojo)
+                local m = placeUnitAt(gojoSlot, spotGojo)
                 if m then
                     setUnitPriority(m, "First")
                     gojos = getPlacedBySlot(gojoSlot)
@@ -2258,11 +2335,12 @@ local function runMatchLoop()
             -- Only invest in Speedcart upgrades / next units AFTER primary Wave-2 defense (Gojo) is placed!
             local primaryPlaced = (not gojoSlot) or (#gojos >= 1)
             if primaryPlaced then
-                -- Step C: Upgrade Speedcart up to Upg 3 early (huge ROI), UNLESS Wave >= 4 and Gohu isn't placed yet (Floating Yoju on Wave 6!)
-                local needSaveForGohu = (gohuSlot ~= nil) and (#gohus == 0) and (w >= 4)
-                if farmSlot and #farms > 0 and not needSaveForGohu then
+                -- Step C: Upgrade Speedcart up to Upg 3 early (huge ROI)
+                local needSaveForGohu = (gohuSlot ~= nil) and (#gohus == 0) and (w >= 4) and (not useSpawnCamp or gohunSlot == nil)
+                local needSaveForKaido = useSpawnCamp and (kaidoSlot ~= nil) and (#kaidos == 0) and (w >= 7)
+                if farmSlot and #farms > 0 and not needSaveForGohu and not needSaveForKaido then
                     local cost, lvl = getUnitNextUpgradeCost(farms[1], farmSlot)
-                    local farmTarget = (#gohus == 0) and 3 or farmSlot.maxUpgrades
+                    local farmTarget = (#gohus == 0 and #kaidos == 0) and 3 or farmSlot.maxUpgrades
                     if cost and lvl < farmTarget and yen >= cost then
                         if upgradeUnitOnce(farms[1]) then
                             yen = getMoney()
@@ -2270,10 +2348,19 @@ local function runMatchLoop()
                     end
                 end
 
-                -- Step D: Place Gohu [Instinct] (6,900¥, Hybrid Air+Ground!) BEFORE Wave 6 Floating Yoju
-                --         AND right beside Commander Gojo so Gojo steals +35% of Gohu's DMG/Range/Crit!
+                -- Step D1 (SpawnCamp): Place Dragon Emperor [Hybrid] at Spawn 2 BEFORE Wave 10!
+                if useSpawnCamp and kaidoSlot and #kaidos < kaidoSlot.maxPlace and yen >= kaidoSlot.placePrice then
+                    local m = placeUnitAt(kaidoSlot, spotKaido)
+                    if m then
+                        setUnitPriority(m, "First")
+                        kaidos = getPlacedBySlot(kaidoSlot)
+                        yen = getMoney()
+                    end
+                end
+
+                -- Step D2: Place Gohu [Instinct] (6,900¥, Hybrid Air+Ground!) inside Speedcart -15% AND Commander Gojo +35% share!
                 if gohuSlot and #gohus < gohuSlot.maxPlace and yen >= gohuSlot.placePrice then
-                    local m = placeUnitAt(gohuSlot, ROLE_SPOTS.Gohu)
+                    local m = placeUnitAt(gohuSlot, spotGohu)
                     if m then
                         setUnitPriority(m, "First")
                         gohus = getPlacedBySlot(gohuSlot)
@@ -2281,7 +2368,7 @@ local function runMatchLoop()
                     end
                 end
 
-                -- Step E: Once Gohu is down, finish maxing Speedcart & start pumping Gohu upgrades!
+                -- Step E: Finish maxing Speedcart
                 local farmMaxed = (not farmSlot) or (#farms == 0) or (getUnitNextUpgradeCost(farms[1], farmSlot) == nil)
                 if farmSlot and #farms > 0 and not farmMaxed then
                     local cost = getUnitNextUpgradeCost(farms[1], farmSlot)
@@ -2290,27 +2377,61 @@ local function runMatchLoop()
                     end
                 end
 
-                -- Step F: Place DioOH FIRST (so Heaven's Scar hits Solo Woo!), then Solo Woo, then Julius!
-                if (#gohus >= 1 or not gohuSlot) and farmMaxed then
+                -- Step E2 (SpawnCamp): Relocate Gohun [Beast] (Hybrid!) from Spawn 1A -> Spawn 3B once Gojo+Gohu own Spawn 1!
+                if useSpawnCamp and gohunSlot and not STATE.GohunRelocated and #gohus >= 1 and w >= 12 and yen >= gohunSlot.placePrice then
+                    if #gohuns > 0 then
+                        logLine("Relocating Gohun [Beast] (Hybrid) Spawn 1 -> Spawn 3 for Path 3 Air+Ground!")
+                        sellUnitModel(gohuns[1])
+                        gohuns = getPlacedBySlot(gohunSlot)
+                        yen = getMoney()
+                    end
+                    if #gohuns == 0 and yen >= gohunSlot.placePrice then
+                        local m = placeUnitAt(gohunSlot, SPAWN_SPOTS.Spawn3B)
+                        if m then
+                            setUnitPriority(m, "First")
+                            STATE.GohunRelocated = true
+                            gohuns = getPlacedBySlot(gohunSlot)
+                            yen = getMoney()
+                        end
+                    end
+                end
+
+                -- Step F: Place remaining Spawn-Camp / DPS units!
+                if (#gohus >= 1 or not gohuSlot) and (farmMaxed or w >= 12) then
+                    if not useSpawnCamp and kaidoSlot and #kaidos < kaidoSlot.maxPlace and yen >= kaidoSlot.placePrice then
+                        local m = placeUnitAt(kaidoSlot, spotKaido)
+                        if m then setUnitPriority(m, "First"); kaidos = getPlacedBySlot(kaidoSlot); yen = getMoney() end
+                    end
+                    if not useSpawnCamp and gohunSlot and #gohuns < gohunSlot.maxPlace and yen >= gohunSlot.placePrice then
+                        local m = placeUnitAt(gohunSlot, ROLE_SPOTS.Extra2)
+                        if m then setUnitPriority(m, "First"); gohuns = getPlacedBySlot(gohunSlot); yen = getMoney() end
+                    end
                     if dioSlot and #dios < dioSlot.maxPlace and yen >= dioSlot.placePrice then
-                        local m = placeUnitAt(dioSlot, ROLE_SPOTS.Dio)
+                        local m = placeUnitAt(dioSlot, spotDio)
                         if m then dios = getPlacedBySlot(dioSlot); yen = getMoney() end
                     end
-                    if sjwSlot and #sjws < sjwSlot.maxPlace and (#dios >= 1 or not dioSlot) and yen >= sjwSlot.placePrice then
-                        local m = placeUnitAt(sjwSlot, ROLE_SPOTS.SoloWoo)
+                    if sjwSlot and #sjws < sjwSlot.maxPlace and (useSpawnCamp or #dios >= 1 or not dioSlot) and yen >= sjwSlot.placePrice then
+                        local m = placeUnitAt(sjwSlot, spotSjw)
                         if m then setUnitPriority(m, "First"); sjws = getPlacedBySlot(sjwSlot); yen = getMoney() end
                     end
-                    if juliusSlot and #juliuss < juliusSlot.maxPlace and yen >= juliusSlot.placePrice then
-                        local m = placeUnitAt(juliusSlot, ROLE_SPOTS.Julius)
-                        if m then juliuss = getPlacedBySlot(juliusSlot); yen = getMoney() end
+                    if deltaSlot and #deltas < deltaSlot.maxPlace and yen >= deltaSlot.placePrice then
+                        local m = placeUnitAt(deltaSlot, useSpawnCamp and SPAWN_SPOTS.Spawn2B or ROLE_SPOTS.Extra2)
+                        if m then deltas = getPlacedBySlot(deltaSlot); yen = getMoney() end
                     end
                     if kafkaSlot and #kafkas < kafkaSlot.maxPlace and yen >= kafkaSlot.placePrice then
-                        local kSpot = (not dioSlot) and ROLE_SPOTS.Dio or ((not juliusSlot) and ROLE_SPOTS.Julius or ROLE_SPOTS.Extra1)
+                        local kSpot = useSpawnCamp and SPAWN_SPOTS.Spawn2B or ((not dioSlot) and ROLE_SPOTS.Dio or ROLE_SPOTS.Extra1)
                         local m = placeUnitAt(kafkaSlot, kSpot)
                         if m then setUnitPriority(m, "First"); kafkas = getPlacedBySlot(kafkaSlot); yen = getMoney() end
                     end
-                    -- Place any extra/swapped units (e.g., Kaiju No. 9 [Evo], supports)
-                    local extraSpots = { ROLE_SPOTS.Extra1, ROLE_SPOTS.Extra2, ROLE_SPOTS.Extra3 }
+                    -- In SpawnCamp mode with SkipSlowers, hold Julius (-30% Slow!) until Wave 29 so he doesn't slow Waves 1-28!
+                    if juliusSlot and #juliuss < juliusSlot.maxPlace and (not CONFIG.SkipSlowers or w >= 29) and yen >= juliusSlot.placePrice then
+                        local m = placeUnitAt(juliusSlot, spotJulius)
+                        if m then juliuss = getPlacedBySlot(juliusSlot); yen = getMoney() end
+                    end
+                    -- Place any extra/swapped units
+                    local extraSpots = useSpawnCamp
+                        and { SPAWN_SPOTS.Spawn2B, SPAWN_SPOTS.Spawn3B, SPAWN_SPOTS.Spawn1A }
+                        or  { ROLE_SPOTS.Extra1, ROLE_SPOTS.Extra2, ROLE_SPOTS.Extra3 }
                     for i, ex in ipairs(extras) do
                         local exPlaced = getPlacedBySlot(ex)
                         if #exPlaced < ex.maxPlace and yen >= ex.placePrice then
@@ -2320,28 +2441,27 @@ local function runMatchLoop()
                     end
                 end
 
-                -- Step G: Combat Upgrade Priority:
-                --   1. Gohu [Instinct] (feeds +35% directly into Commander Gojo AND kills all Air!)
-                --   2. Gojo [Reborn] (if class ~= Commander, skipped automatically when already maxed!)
-                --   3. Solo Woo [MONARCH] (Arise shadows + huge DPS)
-                --   4. Kafka [Evo] (if equipped — massive Kaiju boss DPS)
-                --   5. Julius [Evo] (stronger DPS + Soul buffs)
-                --   6. DioOH [Evo]
-                --   7. Any extra units
-                local upgradeOrder = {}
-                if gohuSlot   then table.insert(upgradeOrder, { slot = gohuSlot,   models = gohus }) end
-                if gojoSlot   then table.insert(upgradeOrder, { slot = gojoSlot,   models = gojos }) end
-                if sjwSlot    then table.insert(upgradeOrder, { slot = sjwSlot,    models = sjws }) end
-                if kafkaSlot  then table.insert(upgradeOrder, { slot = kafkaSlot,  models = kafkas }) end
-                if juliusSlot then table.insert(upgradeOrder, { slot = juliusSlot, models = juliuss }) end
-                if dioSlot    then table.insert(upgradeOrder, { slot = dioSlot,    models = dios }) end
-                for _, ex in ipairs(extras) do
-                    table.insert(upgradeOrder, { slot = ex, models = getPlacedBySlot(ex) })
-                end
-
-                -- Only spend on combat upgrades once Speedcart is maxed OR Gohu is < Upg 3 (for Wave 6+ Air safety)
+                -- Step G: Combat Upgrade Priority (keeps Path 2 Dragon Emperor ready by Wave 10, maxes Gohu -> Kaido -> SoloWoo -> Gohun!)
+                local kaidoPrep = useSpawnCamp and (#kaidos > 0) and (w >= 8) and (getUnitUpgradeLevel(kaidos[1]) < 4)
                 local gohuLow = (#gohus > 0 and getUnitUpgradeLevel(gohus[1]) < 3)
-                if farmMaxed or gohuLow then
+                if farmMaxed or kaidoPrep or gohuLow then
+                    local upgradeOrder = {}
+                    if kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos }) end
+                    if gohuSlot   then table.insert(upgradeOrder, { slot = gohuSlot,   models = gohus }) end
+                    if kaidoSlot and not kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos }) end
+                    if gojoSlot   then table.insert(upgradeOrder, { slot = gojoSlot,   models = gojos }) end
+                    if sjwSlot    then table.insert(upgradeOrder, { slot = sjwSlot,    models = sjws }) end
+                    if gohunSlot and (not useSpawnCamp or STATE.GohunRelocated) then
+                        table.insert(upgradeOrder, { slot = gohunSlot, models = gohuns })
+                    end
+                    if kafkaSlot  then table.insert(upgradeOrder, { slot = kafkaSlot,  models = kafkas }) end
+                    if deltaSlot  then table.insert(upgradeOrder, { slot = deltaSlot,  models = deltas }) end
+                    if juliusSlot then table.insert(upgradeOrder, { slot = juliusSlot, models = juliuss }) end
+                    if dioSlot    then table.insert(upgradeOrder, { slot = dioSlot,    models = dios }) end
+                    for _, ex in ipairs(extras) do
+                        table.insert(upgradeOrder, { slot = ex, models = getPlacedBySlot(ex) })
+                    end
+
                     for _, item in ipairs(upgradeOrder) do
                         for _, m in ipairs(item.models) do
                             local cost = getUnitNextUpgradeCost(m, item.slot)
@@ -2351,62 +2471,59 @@ local function runMatchLoop()
                                         yen = getMoney()
                                     end
                                 end
-                                -- Strictly respect priority order (save for current priority unit)
                                 break
                             end
                         end
-                        -- Stop descending if top-priority Gohu still needs upgrades
-                        if item.slot == gohuSlot and #item.models > 0 and getUnitNextUpgradeCost(item.models[1], item.slot) ~= nil then
+                        if (item.slot == gohuSlot or kaidoPrep) and #item.models > 0 and getUnitNextUpgradeCost(item.models[1], item.slot) ~= nil then
                             break
                         end
                     end
                 end
             end
 
-            -- 7. SMART ACTIVE ABILITY CHAIN (NO OVERLAPPING TIME STOPS!)
+            -- 7. SMART ACTIVE ABILITY CHAIN (INSTANT WAVE 30 3-SPAWN EXECUTION!)
             if CONFIG.AutoAbilities then
                 local bossCnt, hasNo9 = countActiveBosses()
 
-                -- Wave 20 / 25 minibosses (Honju Omega / Alpha+Omega 25 shields)
+                -- Wave 20 / 25 minibosses: blast immediately!
                 if (w == 20 or w == 25) and bossCnt > 0 then
                     if #sjws > 0 then fireSpecialAbility(sjws[1], "Monarch Destruction") end
+                    if #kaidos > 0 then fireSpecialAbility(kaidos[1], "Flaming Wrath") end
                     if w == 25 and #gojos > 0 and bossCnt >= 2 then
-                        -- UV has short enough CD to be back up for Wave 30!
                         fireSpecialAbility(gojos[1], "Unlimited Void (W25)")
                     end
                 end
 
-                -- Wave 30: Kaiju No. 9 on all 3 paths -> clean chained lockdown!
+                -- Wave 30: Kaiju No. 9 on all 3 spawns -> 10x RNG Unlimited Void hits ALL 3 AT SPAWN!
                 if w >= 30 and (hasNo9 or bossCnt > 0) then
                     if not STATE.BossWave30T0 then
                         STATE.BossWave30T0 = os.clock()
                     end
                     local dt30 = os.clock() - STATE.BossWave30T0
+                    local uvDelay = useSpawnCamp and 0.4 or 2.0
 
-                    -- 1) Gojo Unlimited Void (15s stop + 200% DMG + 10x RNG) + Solo Woo Monarch Destruction
-                    if not STATE.UVFiredW30 and dt30 >= 2.0 then
+                    if not STATE.UVFiredW30 and dt30 >= uvDelay then
                         if #sjws > 0 then fireSpecialAbility(sjws[1], "Monarch Destruction (W30)") end
+                        if #kaidos > 0 then fireSpecialAbility(kaidos[1], "Flaming Wrath (W30)") end
+                        if #deltas > 0 then fireSpecialAbility(deltas[1], "Delta Force Core Breaker (W30)") end
                         if #gojos > 0 and fireSpecialAbility(gojos[1], "Unlimited Void (W30)") then
                             STATE.UVFiredW30 = true
                         end
                     end
 
-                    -- 2) Exterminator refresh (if class == Exterminator) right after UV ends
-                    if STATE.Class == "Exterminator" and not STATE.ExtermUsed and not STATE.ExtermFiredW30 and dt30 >= 16.5 then
+                    if STATE.Class == "Exterminator" and not STATE.ExtermUsed and not STATE.ExtermFiredW30 and dt30 >= 15.5 then
                         STATE.ExtermFiredW30 = true
                         pcall(function() kaijuReq:InvokeServer("Exterminate") end)
                         logLine("Triggered EXTERMINATOR cooldown reset + -25% SPA!")
                     end
 
-                    -- 3) DioOH Heaven's Time Stop (20s map-wide stop) AFTER Gojo UV finishes (~16.5s)
-                    if not STATE.DioTSFiredW30 and dt30 >= 16.5 then
+                    if not STATE.DioTSFiredW30 and dt30 >= 15.5 then
                         if #dios > 0 and fireSpecialAbility(dios[1], "Heaven's Time Stop (W30)") then
                             STATE.DioTSFiredW30 = true
                         end
                     end
 
-                    -- 4) Julius Time Reversal / Time Magic Freeze AFTER Dio TS (~36s)
-                    if not STATE.JuliusFiredW30 and dt30 >= 36.0 then
+                    if not STATE.JuliusFiredW30 and dt30 >= 35.0 then
                         if #juliuss > 0 and fireSpecialAbility(juliuss[1], "Julius Time Control (W30)") then
                             STATE.JuliusFiredW30 = true
                         end
@@ -2414,7 +2531,7 @@ local function runMatchLoop()
                 end
             end
 
-            task.wait(0.20)
+            task.wait(0.10)
         end
     end
 end
