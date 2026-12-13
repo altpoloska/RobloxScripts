@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Upstream Killbox + Daily Rerolls v2.3
+    Anime Reborn — Kaiju City (Beast Trials) Upstream Killbox + Daily Rerolls v2.4
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -445,42 +445,50 @@ local function isLobbyPlace()
 end
 
 local _cachedProfile = nil
+local _profileLoading = false
 local _profileLastTry = 0
 local function getLocalProfile()
     if _cachedProfile then return _cachedProfile end
-    if (os.clock() - _profileLastTry) < 2.5 then return nil end
+    if _profileLoading or (os.clock() - _profileLastTry) < 2.0 then return nil end
+    _profileLoading = true
     _profileLastTry = os.clock()
-    local ok, res = pcall(function()
-        local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 3)
-        local mod = libs and (libs:FindFirstChild("DataAccessAPIClient") or libs:WaitForChild("DataAccessAPIClient", 3))
-        if not mod then return nil end
-        local api = require(mod)
-        return api:GetAPI():GetLocalProfileClass()
+    task.spawn(function()
+        local ok, res = pcall(function()
+            local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 5)
+            local mod = libs and (libs:FindFirstChild("DataAccessAPIClient") or libs:WaitForChild("DataAccessAPIClient", 5))
+            if not mod then return nil end
+            local api = require(mod)
+            return api:GetAPI():GetLocalProfileClass()
+        end)
+        if ok and res then
+            _cachedProfile = res
+        end
+        _profileLoading = false
     end)
-    if ok and res then
-        _cachedProfile = res
-        return res
-    end
     return nil
 end
 
 local _cachedGameStore = nil
+local _gsLoading = false
 local _gsLastTry = 0
 local function getGameStore()
-    -- Never require GameStore in Lobby (v1.waitForSync can stall Lobby threads!)
+    -- Never require GameStore in Lobby; warm up asynchronously in Match so nothing EVER blocks!
     if isLobbyPlace() then return nil end
     if _cachedGameStore then return _cachedGameStore end
-    if (os.clock() - _gsLastTry) < 2.5 then return nil end
+    if _gsLoading or (os.clock() - _gsLastTry) < 2.0 then return nil end
+    _gsLoading = true
     _gsLastTry = os.clock()
-    local ok, res = pcall(function()
-        local gsMod = ReplicatedStorage:FindFirstChild("GameStore") or ReplicatedStorage:WaitForChild("GameStore", 3)
-        if not gsMod then return nil end
-        return require(gsMod)
+    task.spawn(function()
+        local ok, res = pcall(function()
+            local gsMod = ReplicatedStorage:FindFirstChild("GameStore") or ReplicatedStorage:WaitForChild("GameStore", 5)
+            if not gsMod then return nil end
+            return require(gsMod)
+        end)
+        if ok and type(res) == "table" then
+            _cachedGameStore = res
+        end
+        _gsLoading = false
     end)
-    if ok and type(res) == "table" then
-        _cachedGameStore = res
-        return res
-    end
     return nil
 end
 
@@ -524,26 +532,12 @@ end
 
 local function getActiveDifficulty()
     if isLobbyPlace() then
-        return CONFIG.Difficulty
+        return STATE.TargetDiff or CONFIG.Difficulty
     end
-    -- GameStore.get("Difficulty") returns "Raid" for Kaiju City; real Act difficulty comes from GameScenarioId!
-    -- Verified against StarterGui.LocalGUIServices.GameIntro L68:
-    --   Fractures.actDifficulty(GameStore.get("MapName"), GameStore.get("GameScenarioId"))
+    -- O(1) instant check (ZERO require / ZERO deepCopy):
+    -- GameStore.get("Difficulty") returns "Raid" for Kaiju City; Act 2 = Nightmare, Act 1 = Normal!
     local scenId = gsGet("GameScenarioId", nil)
-    if scenId ~= nil and tostring(scenId) ~= "" then
-        local frac = nil
-        pcall(function()
-            local libs = ReplicatedStorage:FindFirstChild("Libs")
-            local mod = libs and libs:FindFirstChild("Fractures")
-            if mod then frac = require(mod) end
-        end)
-        if frac and type(frac.actDifficulty) == "function" then
-            local mapName = gsGet("MapName", "Kaiju City")
-            local okD, resolved = pcall(frac.actDifficulty, (type(mapName) == "string" and mapName ~= "") and mapName or "Kaiju City", scenId)
-            if okD and (resolved == "Normal" or resolved == "Nightmare") then
-                return resolved
-            end
-        end
+    if scenId ~= nil then
         local n = tonumber(scenId)
         if n == 2 then return "Nightmare" end
         if n == 1 then return "Normal" end
@@ -564,21 +558,25 @@ local function getPackets()
 end
 
 local _cachedRegistry = nil
+local _regLoading = false
 local _regLastTry = 0
 local function getRegistry()
     if _cachedRegistry then return _cachedRegistry end
-    if (os.clock() - _regLastTry) < 3.0 then return nil end
+    if _regLoading or (os.clock() - _regLastTry) < 2.5 then return nil end
+    _regLoading = true
     _regLastTry = os.clock()
-    local ok, reg = pcall(function()
-        local libs = ReplicatedStorage:FindFirstChild("Libs")
-        local mod = libs and libs:FindFirstChild("RegistryAPI")
-        if not mod then return nil end
-        return require(mod).registry
+    task.spawn(function()
+        local ok, reg = pcall(function()
+            local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 5)
+            local mod = libs and (libs:FindFirstChild("RegistryAPI") or libs:WaitForChild("RegistryAPI", 5))
+            if not mod then return nil end
+            return require(mod).registry
+        end)
+        if ok and type(reg) == "table" then
+            _cachedRegistry = reg
+        end
+        _regLoading = false
     end)
-    if ok and type(reg) == "table" then
-        _cachedRegistry = reg
-        return reg
-    end
     return nil
 end
 
@@ -586,21 +584,25 @@ end
 -- Verified from ReplicatedStorage.Libs.Fractures & PlayUI.Live L2588-2607:
 --   Quests.KaijuRaid.Crystals = { Day = floor(os.time()/86400), Nightmare = 0..125, Normal = 0..50 }
 local _cachedFractures = nil
+local _fracLoading = false
 local _fracLastTry = 0
 local function getFracturesLib()
     if _cachedFractures then return _cachedFractures end
-    if (os.clock() - _fracLastTry) < 3.0 then return nil end
+    if _fracLoading or (os.clock() - _fracLastTry) < 2.5 then return nil end
+    _fracLoading = true
     _fracLastTry = os.clock()
-    local ok, lib = pcall(function()
-        local libs = ReplicatedStorage:FindFirstChild("Libs")
-        local mod = libs and libs:FindFirstChild("Fractures")
-        if not mod then return nil end
-        return require(mod)
+    task.spawn(function()
+        local ok, lib = pcall(function()
+            local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 5)
+            local mod = libs and (libs:FindFirstChild("Fractures") or libs:WaitForChild("Fractures", 5))
+            if not mod then return nil end
+            return require(mod)
+        end)
+        if ok and type(lib) == "table" then
+            _cachedFractures = lib
+        end
+        _fracLoading = false
     end)
-    if ok and type(lib) == "table" then
-        _cachedFractures = lib
-        return lib
-    end
     return nil
 end
 
@@ -889,7 +891,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.3 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju v2.4 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -963,7 +965,7 @@ local function refreshHud()
         nrCap = 50,
         resetText = formatResetCountdown(),
     }
-    local diffLabel = isLobbyPlace() and (STATE.TargetDiff or CONFIG.Difficulty) or getActiveDifficulty()
+    local diffLabel = tostring(STATE.ActiveDiff or (isLobbyPlace() and (STATE.TargetDiff or CONFIG.Difficulty) or CONFIG.Difficulty))
     local txt = string.format(
         "Phase: %s (%s) | W%d/30 | %d¥\nDaily: NM %d/%d | NR %d/%d (%s)\nClass: %s | SP: %d | Shrooms: %d\nCmdr: %s | Chaos: %s | %02d:%02d\nRuns: %d (W:%d) | Avg: %s\nDrops: %d Cores | %d Packs | %d Cry\nRare: %d Kafka | %d No.9 Core\n> %s",
         STATE.Phase,
@@ -1154,7 +1156,7 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
                 description = string.format("**Beast Trials — Kaiju City** · %s · Wave %d/30", activeDiff, STATE.Wave),
                 color = color,
                 fields = fields,
-                footer = { text = "PoloskaHub · Kaiju City v2.3 (" .. CONFIG.Strategy .. ")" },
+                footer = { text = "PoloskaHub · Kaiju City v2.4 (" .. CONFIG.Strategy .. ")" },
                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             }
         }
@@ -1556,6 +1558,7 @@ local function loadSlotbarInfo()
     local reg = getRegistry()
     local unitsReg = reg and reg.Units
     local traitsReg = reg and reg.Traits
+    if not unitsReg then return slots end
 
     for slotKey, entry in pairs(rawSlots) do
         if type(entry) == "table" and type(entry.UnitName) == "string" and entry.UnitName ~= "" then
@@ -2179,33 +2182,14 @@ local function runMatchLoop()
         end))
     end
 
-    -- Wait briefly for slotbar data to replicate
+    -- Non-blocking slotbar mapper (never stalls StartVote / Class selection at 6 FPS!)
     local slots = {}
-    local slotWait = os.clock() + 10
-    while alive and os.clock() < slotWait do
-        slots = loadSlotbarInfo()
-        if next(slots) ~= nil then break end
-        task.wait(0.25)
-    end
-
-    -- Map key roles from the player's actual hotbar
     local byRole = {}
     local extras = {}
-    for idx = 1, 6 do
-        local s = slots[idx]
-        if s then
-            if s.role ~= "Other" and not byRole[s.role] then
-                byRole[s.role] = s
-            else
-                table.insert(extras, s)
-            end
-        end
-    end
-    local roleNames = {}
-    for r, s in pairs(byRole) do table.insert(roleNames, r .. "=" .. s.slotName .. "(" .. s.displayName .. ")") end
-    logLine("Hotbar mapped: " .. table.concat(roleNames, ", "))
+    local commanderSlot = nil
+    local slotsMapped = false
+    local lastSlotTry = 0
 
-    -- Determine which slot gets Commander free-max (prefers Gojo -> Gohu -> SoloWoo -> first combat slot)
     local function pickCommanderSlot()
         local kw = string.lower(CONFIG.CommanderTarget or "gojo")
         for idx = 1, 6 do
@@ -2218,7 +2202,37 @@ local function runMatchLoop()
         end
         return byRole.Gojo or byRole.Gohu or byRole.SoloWoo or extras[1]
     end
-    local commanderSlot = pickCommanderSlot()
+
+    local function tryMapSlotbar()
+        if slotsMapped then return true end
+        if (os.clock() - lastSlotTry) < 0.4 then return false end
+        lastSlotTry = os.clock()
+        local loaded = loadSlotbarInfo()
+        if next(loaded) == nil then
+            STATE.LastStatus = "Waiting for Slotbar/Profile..."
+            return false
+        end
+        slots = loaded
+        table.clear(byRole)
+        table.clear(extras)
+        for idx = 1, 6 do
+            local s = slots[idx]
+            if s then
+                if s.role ~= "Other" and not byRole[s.role] then
+                    byRole[s.role] = s
+                else
+                    table.insert(extras, s)
+                end
+            end
+        end
+        commanderSlot = pickCommanderSlot()
+        slotsMapped = true
+        local roleNames = {}
+        for r, s in pairs(byRole) do table.insert(roleNames, r .. "=" .. s.slotName .. "(" .. s.displayName .. ")") end
+        logLine("Hotbar mapped: " .. table.concat(roleNames, ", "))
+        return true
+    end
+    tryMapSlotbar()
 
     -- Helper: reset per-run flags when a Replay begins inside the same server
     local function resetPerRunState()
@@ -2260,6 +2274,10 @@ local function runMatchLoop()
         local yen = getMoney()
         STATE.Wave = w
         STATE.Money = yen
+        STATE.ActiveDiff = getActiveDifficulty()
+        if not slotsMapped then
+            tryMapSlotbar()
+        end
 
         -- Detect seamless in-server Replay reset (Wave drops from >5 back to 0/1)
         if lastWaveSeen >= 5 and w <= 1 and gsGet("GameFinished", false) ~= true then
@@ -2646,10 +2664,29 @@ end
 buildHud()
 startGcPulseAndLowRam()
 
--- Dedicated non-blocking HUD & Daily-Cap refresher (never freezes on "Initializing...")
+-- Warm up Profile / GameStore / Registry in background immediately (zero blocking!)
+pcall(getLocalProfile)
+pcall(getRegistry)
+pcall(getFracturesLib)
+if not isLobbyPlace() then
+    pcall(getGameStore)
+end
+
+-- Paint HUD synchronously ONCE right now so "Initializing..." disappears in <1ms!
+do
+    local okH, errH = pcall(refreshHud)
+    if not okH and hudRefs.stats then
+        pcall(function() hudRefs.stats.Text = "HUD ERR: " .. tostring(errH) end)
+    end
+end
+
+-- Dedicated non-blocking HUD & Daily-Cap refresher
 task.spawn(function()
     while alive do
-        pcall(refreshHud)
+        local okH, errH = pcall(refreshHud)
+        if not okH and hudRefs.stats then
+            pcall(function() hudRefs.stats.Text = "HUD ERR: " .. tostring(errH) end)
+        end
         task.wait(0.35)
     end
 end)
