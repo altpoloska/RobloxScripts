@@ -295,6 +295,7 @@ local STATE = {
     SjwFiredW30    = false,
     DeltaFiredW30  = false,
     DioTSFiredW30  = false,
+    DioTSUntil     = 0,
     JuliusFiredW30 = false,
     ExtermFiredW30 = false,
     GohunRelocated = false,
@@ -2305,6 +2306,7 @@ local function runMatchLoop()
         STATE.SjwFiredW30 = false
         STATE.DeltaFiredW30 = false
         STATE.DioTSFiredW30 = false
+        STATE.DioTSUntil = 0
         STATE.JuliusFiredW30 = false
         STATE.ExtermFiredW30 = false
         STATE.GohunRelocated = false
@@ -2473,11 +2475,21 @@ local function runMatchLoop()
             local spotGohu   = full3LaneAir and SPAWN_SPOTS.Spawn1D or (useKillbox and KILLBOX_SPOTS.Gohu   or ROLE_SPOTS.Gohu)
             local spotKaido  = useSplit and SPAWN_SPOTS.Spawn2A     or (useKillbox and KILLBOX_SPOTS.Slot4  or ROLE_SPOTS.Extra1)
             local spotSjw    = useSplit and (kaidoSlot and SPAWN_SPOTS.Spawn3A or SPAWN_SPOTS.Spawn2A) or (useKillbox and KILLBOX_SPOTS.SoloWoo or ROLE_SPOTS.SoloWoo)
-            local spotDio    = useSplit and (kaidoSlot and SPAWN_SPOTS.Spawn3B or SPAWN_SPOTS.Spawn3A) or (useKillbox and KILLBOX_SPOTS.Slot4  or ROLE_SPOTS.Dio)
+            local spotDio    = useSplit and (kaidoSlot and SPAWN_SPOTS.Spawn3B or SPAWN_SPOTS.Spawn3A) or (useKillbox and (kaidoSlot and KILLBOX_SPOTS.Slot5 or KILLBOX_SPOTS.Slot4) or ROLE_SPOTS.Dio)
             local spotJulius = useSplit and SPAWN_SPOTS.Spawn2B     or (useKillbox and KILLBOX_SPOTS.Slot5  or ROLE_SPOTS.Julius)
             local spotGohunFinal = useSplit and SPAWN_SPOTS.Spawn3B or (useKillbox and KILLBOX_SPOTS.Slot5  or ROLE_SPOTS.Extra2)
 
-            -- Step A: Wave 1 — Place Speedcart immediately (563¥) + Gohun [Beast] (1,250¥) at Spawn 1 for fast W1-W9!
+            -- Step A: Wave 1 — Place Speedcart (563¥) + cheap Wave-1 opener (Gohun at Spawn 1, or Kaido at Killbox if no Gohun!)
+            local needKaidoW1First = (not gohunSlot) and (kaidoSlot ~= nil) and (#kaidos == 0) and (farmSlot ~= nil) and (#farms == 0)
+                and (yen >= kaidoSlot.placePrice) and (yen < (farmSlot.placePrice + kaidoSlot.placePrice))
+            if needKaidoW1First then
+                local m = placeUnitAt(kaidoSlot, spotKaido)
+                if m then
+                    setUnitPriority(m, "First")
+                    kaidos = getPlacedBySlot(kaidoSlot)
+                    yen = getMoney()
+                end
+            end
             if farmSlot and #farms < farmSlot.maxPlace and yen >= farmSlot.placePrice then
                 placeUnitAt(farmSlot, spotFarm)
                 yen = getMoney()
@@ -2488,6 +2500,14 @@ local function runMatchLoop()
                 if m then
                     setUnitPriority(m, "First")
                     gohuns = getPlacedBySlot(gohunSlot)
+                    yen = getMoney()
+                end
+            elseif (not gohunSlot) and kaidoSlot and #kaidos == 0 and (#gojos == 0) and yen >= kaidoSlot.placePrice then
+                -- When Gohun is swapped out (e.g. for DioOH / Igros), open Wave 1 directly with Kaido [Hybrid] at Killbox!
+                local m = placeUnitAt(kaidoSlot, spotKaido)
+                if m then
+                    setUnitPriority(m, "First")
+                    kaidos = getPlacedBySlot(kaidoSlot)
                     yen = getMoney()
                 end
             end
@@ -2644,6 +2664,7 @@ local function runMatchLoop()
                     if sjwSlot    then table.insert(upgradeOrder, { slot = sjwSlot,    models = sjws }) end
                     if kaidoSlot and not kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos }) end
                     if gojoSlot   then table.insert(upgradeOrder, { slot = gojoSlot,   models = gojos }) end
+                    if dioSlot    then table.insert(upgradeOrder, { slot = dioSlot,    models = dios }) end
                     if gohunSlot and ((not useKillbox and not useSplit) or STATE.GohunRelocated) then
                         table.insert(upgradeOrder, { slot = gohunSlot, models = gohuns })
                     end
@@ -2651,7 +2672,6 @@ local function runMatchLoop()
                     if igrosSlot  then table.insert(upgradeOrder, { slot = igrosSlot,  models = igross }) end
                     if deltaSlot  then table.insert(upgradeOrder, { slot = deltaSlot,  models = deltas }) end
                     if juliusSlot then table.insert(upgradeOrder, { slot = juliusSlot, models = juliuss }) end
-                    if dioSlot    then table.insert(upgradeOrder, { slot = dioSlot,    models = dios }) end
                     for _, ex in ipairs(extras) do
                         table.insert(upgradeOrder, { slot = ex, models = getPlacedBySlot(ex) })
                     end
@@ -2733,9 +2753,9 @@ local function runMatchLoop()
                         end
                     end
 
-                    -- 4) Unlimited Void: fires ONLY when a Kaiju No. 9 is inside the Killbox (<= 32 studs), then RE-CASTS
-                    --    for Lane 2 and Lane 1 the instant each enters <= 32 studs (never freezes a boss out of team range!)
-                    if #gojos > 0 and gojos[1]:GetAttribute("GojoVoidTime") == nil then
+                    -- 4) Unlimited Void: fires ONLY when a Kaiju No. 9 is inside the Killbox (<= 32 studs) and Dio TS is NOT active,
+                    --    then RE-CASTS for Lane 2 and Lane 1 the instant each enters <= 32 studs (zero overlap with Dio 20s TS!)
+                    if #gojos > 0 and gojos[1]:GetAttribute("GojoVoidTime") == nil and now >= (STATE.DioTSUntil or 0) then
                         if enteredKillbox then
                             local tag = STATE.UVFirstFiredAt and "Unlimited Void RE-CAST (W30)" or "Unlimited Void (W30 Killbox)"
                             if fireSpecialAbility(gojos[1], tag) then
@@ -2747,24 +2767,28 @@ local function runMatchLoop()
                         end
                     end
 
-                    -- 5) Follow-up chain anchored to UVFirstFiredAt (3.3s windup + 15s UV = 18.3s), only when UV is down!
+                    -- 5) Follow-up chain anchored to UVFirstFiredAt (3.3s windup + 15s UV = 18.3s), ONLY when UV is down
+                    --    AND a Kaiju No. 9 is actually inside team kill range (<= 38 studs) so Dio 20s TS is NEVER wasted!
                     local uvDown = (#gojos == 0) or (gojos[1]:GetAttribute("GojoVoidTime") == nil)
                     local sinceUV = STATE.UVFirstFiredAt and (now - STATE.UVFirstFiredAt) or 0
+                    local bossInTeamRange = (bossDist <= 38) or ((not hasValidBossPos) and dt30 >= 48.0)
 
-                    if STATE.Class == "Exterminator" and not STATE.ExtermUsed and not STATE.ExtermFiredW30 and sinceUV >= 18.5 and uvDown then
+                    if STATE.Class == "Exterminator" and not STATE.ExtermUsed and not STATE.ExtermFiredW30 and sinceUV >= 18.5 and uvDown and bossInTeamRange then
                         STATE.ExtermFiredW30 = true
                         pcall(function() kaijuReq:InvokeServer("Exterminate") end)
                         logLine("Triggered EXTERMINATOR cooldown reset + -25% SPA!")
                     end
 
-                    if not STATE.DioTSFiredW30 and sinceUV >= 18.5 and uvDown then
-                        if #dios > 0 and fireSpecialAbility(dios[1], "Heaven's Time Stop (W30 chain)") then
+                    if not STATE.DioTSFiredW30 and sinceUV >= 18.5 and uvDown and bossInTeamRange then
+                        if #dios > 0 and fireSpecialAbility(dios[1], "Heaven's Time Stop (W30 chain - 20s global!)") then
                             STATE.DioTSFiredW30 = true
+                            STATE.DioTSUntil = now + 22.0
+                            STATE.ActiveCooldown[dios[1]] = now + 22.0
                         end
                     end
 
                     local juliusAfter = (#dios > 0) and 38.5 or 18.5
-                    if not STATE.JuliusFiredW30 and sinceUV >= juliusAfter and uvDown then
+                    if not STATE.JuliusFiredW30 and sinceUV >= juliusAfter and uvDown and bossInTeamRange then
                         if #juliuss > 0 and fireSpecialAbility(juliuss[1], "Julius Time Control (W30 chain)") then
                             STATE.JuliusFiredW30 = true
                         end
