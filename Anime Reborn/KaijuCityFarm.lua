@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Nightmare + Daily Rerolls Auto-Farm v1.1
+    Anime Reborn — Kaiju City (Beast Trials) Nightmare + Daily Rerolls Auto-Farm v1.2
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -393,11 +393,28 @@ end
 -- ============================================================================
 -- 4. DATA ACCESS & GAME STATE HELPERS
 -- ============================================================================
+local function isLobbyPlace()
+    local pid = game.PlaceId
+    if pid == PLACE_IDS.LOBBY or pid == PLACE_IDS.LOBBY_TEST then
+        return true
+    end
+    if pid == PLACE_IDS.MATCH then
+        return false
+    end
+    return ReplicatedStorage:FindFirstChild("KaijuRaid") == nil
+end
+
 local _cachedProfile = nil
+local _profileLastTry = 0
 local function getLocalProfile()
     if _cachedProfile then return _cachedProfile end
+    if (os.clock() - _profileLastTry) < 2.5 then return nil end
+    _profileLastTry = os.clock()
     local ok, res = pcall(function()
-        local api = require(ReplicatedStorage:WaitForChild("Libs"):WaitForChild("DataAccessAPIClient", 10))
+        local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 3)
+        local mod = libs and (libs:FindFirstChild("DataAccessAPIClient") or libs:WaitForChild("DataAccessAPIClient", 3))
+        if not mod then return nil end
+        local api = require(mod)
         return api:GetAPI():GetLocalProfileClass()
     end)
     if ok and res then
@@ -408,10 +425,17 @@ local function getLocalProfile()
 end
 
 local _cachedGameStore = nil
+local _gsLastTry = 0
 local function getGameStore()
+    -- Never require GameStore in Lobby (v1.waitForSync can stall Lobby threads!)
+    if isLobbyPlace() then return nil end
     if _cachedGameStore then return _cachedGameStore end
+    if (os.clock() - _gsLastTry) < 2.5 then return nil end
+    _gsLastTry = os.clock()
     local ok, res = pcall(function()
-        return require(ReplicatedStorage:WaitForChild("GameStore", 10))
+        local gsMod = ReplicatedStorage:FindFirstChild("GameStore") or ReplicatedStorage:WaitForChild("GameStore", 3)
+        if not gsMod then return nil end
+        return require(gsMod)
     end)
     if ok and type(res) == "table" then
         _cachedGameStore = res
@@ -459,6 +483,9 @@ local function isMatchEnded()
 end
 
 local function getActiveDifficulty()
+    if isLobbyPlace() then
+        return CONFIG.Difficulty
+    end
     local d = gsGet("Difficulty", "")
     if type(d) == "string" and d ~= "" then
         return d
@@ -468,16 +495,23 @@ end
 
 local function getPackets()
     local ok, pk = pcall(function()
-        return require(ReplicatedStorage:WaitForChild("Packets", 8))
+        local m = ReplicatedStorage:FindFirstChild("Packets") or ReplicatedStorage:WaitForChild("Packets", 4)
+        return m and require(m) or nil
     end)
     return (ok and type(pk) == "table") and pk or nil
 end
 
 local _cachedRegistry = nil
+local _regLastTry = 0
 local function getRegistry()
     if _cachedRegistry then return _cachedRegistry end
+    if (os.clock() - _regLastTry) < 3.0 then return nil end
+    _regLastTry = os.clock()
     local ok, reg = pcall(function()
-        return require(ReplicatedStorage:WaitForChild("Libs"):WaitForChild("RegistryAPI", 10)).registry
+        local libs = ReplicatedStorage:FindFirstChild("Libs")
+        local mod = libs and libs:FindFirstChild("RegistryAPI")
+        if not mod then return nil end
+        return require(mod).registry
     end)
     if ok and type(reg) == "table" then
         _cachedRegistry = reg
@@ -490,13 +524,22 @@ end
 -- Verified from ReplicatedStorage.Libs.Fractures & PlayUI.Live L2588-2607:
 --   Quests.KaijuRaid.Crystals = { Day = floor(os.time()/86400), Nightmare = 0..125, Normal = 0..50 }
 local _cachedFractures = nil
+local _fracLastTry = 0
 local function getFracturesLib()
-    if _cachedFractures ~= nil then return _cachedFractures or nil end
+    if _cachedFractures then return _cachedFractures end
+    if (os.clock() - _fracLastTry) < 3.0 then return nil end
+    _fracLastTry = os.clock()
     local ok, lib = pcall(function()
-        return require(ReplicatedStorage:WaitForChild("Libs"):WaitForChild("Fractures", 8))
+        local libs = ReplicatedStorage:FindFirstChild("Libs")
+        local mod = libs and libs:FindFirstChild("Fractures")
+        if not mod then return nil end
+        return require(mod)
     end)
-    _cachedFractures = (ok and type(lib) == "table") and lib or false
-    return _cachedFractures or nil
+    if ok and type(lib) == "table" then
+        _cachedFractures = lib
+        return lib
+    end
+    return nil
 end
 
 local function formatResetCountdown(nowSec)
@@ -553,7 +596,7 @@ local function getDailyCrystalStatus()
     STATE.DailyLocalGot.Nightmare = nmGot
     STATE.DailyLocalGot.Normal = nrGot
 
-    return {
+    local snap = {
         day = day,
         nmGot = nmGot,
         nmCap = nmCap,
@@ -566,6 +609,8 @@ local function getDailyCrystalStatus()
         nrDone = (nrGot >= nrCap),
         allDone = (nmGot >= nmCap and nrGot >= nrCap),
     }
+    STATE.DailyCache = snap
+    return snap
 end
 
 local function recordLocalDailyCrystalDrop(diffName, amount)
@@ -782,7 +827,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju City Daily v1.1"
+    title.Text = "PoloskaHub · Kaiju City Daily v1.2"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -849,11 +894,18 @@ local function refreshHud()
     if not hudRefs.stats then return end
     local elapsed = math.max(0, math.floor(os.clock() - STATE.RunStartClock))
     local avgStr = STATE.SessionWins > 0 and string.format("%dm%02ds", math.floor((STATE.TotalRunSec / STATE.SessionWins) / 60), math.floor((STATE.TotalRunSec / STATE.SessionWins) % 60)) or "--"
-    local daily = getDailyCrystalStatus()
+    local daily = STATE.DailyCache or {
+        nmGot = STATE.DailyLocalGot.Nightmare or 0,
+        nmCap = 125,
+        nrGot = STATE.DailyLocalGot.Normal or 0,
+        nrCap = 50,
+        resetText = formatResetCountdown(),
+    }
+    local diffLabel = isLobbyPlace() and (STATE.TargetDiff or CONFIG.Difficulty) or getActiveDifficulty()
     local txt = string.format(
         "Phase: %s (%s) | W%d/30 | %d¥\nDaily: NM %d/%d | NR %d/%d (%s)\nClass: %s | SP: %d | Shrooms: %d\nCmdr: %s | Chaos: %s | %02d:%02d\nRuns: %d (W:%d) | Avg: %s\nDrops: %d Cores | %d Packs | %d Cry\nRare: %d Kafka | %d No.9 Core\n> %s",
         STATE.Phase,
-        getActiveDifficulty(),
+        diffLabel,
         STATE.Wave,
         math.floor(STATE.Money),
         daily.nmGot, daily.nmCap, daily.nrGot, daily.nrCap, daily.resetText,
@@ -874,7 +926,7 @@ local function refreshHud()
         if lbl then
             pcall(function()
                 lbl.Text = string.format("Kaiju City %s · W%d/30 · Daily NM %d/%d | NR %d/%d (%s) · Runs:%d (W:%d) · Packs:%d · Kafka:%d",
-                    getActiveDifficulty(), STATE.Wave, daily.nmGot, daily.nmCap, daily.nrGot, daily.nrCap, daily.resetText, STATE.SessionRuns, STATE.SessionWins, STATE.TotalPacks, STATE.TotalKafkas)
+                    diffLabel, STATE.Wave, daily.nmGot, daily.nmCap, daily.nrGot, daily.nrCap, daily.resetText, STATE.SessionRuns, STATE.SessionWins, STATE.TotalPacks, STATE.TotalKafkas)
             end)
         end
     end
@@ -975,7 +1027,7 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
                 description = string.format("**Beast Trials — Kaiju City** · %s · Wave %d/30", activeDiff, STATE.Wave),
                 color = color,
                 fields = fields,
-                footer = { text = "PoloskaHub · Kaiju City Daily Auto-Farm v1.1" },
+                footer = { text = "PoloskaHub · Kaiju City Daily Auto-Farm v1.2" },
                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             }
         }
@@ -1121,43 +1173,90 @@ local function autoBuyShopBeastCrystals()
     end
 end
 
-local function runLobbyLoop()
-    STATE.Phase = "Lobby"
-    logLine("Lobby detected — running daily claims, setup & Sewer FracturePod join...")
-    task.wait(2.0)
-
-    pcall(autoRedeemCodes)
-    pcall(autoClaimDailyAndQuests, true)
-    pcall(autoBuyGoldBeastPacks)
-    pcall(autoBuyShopBeastCrystals)
-
-    local sewerPodsRemote = ReplicatedStorage:WaitForChild("SewerPods", 20)
-    if not sewerPodsRemote then
-        logLine("ERROR: ReplicatedStorage.SewerPods not found!")
-        return
+local function tryLobbyPlayQueueStart(targetDiff)
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local uiComm = events and events:FindFirstChild("UiCommunication")
+    local playQueueEv = events and events:FindFirstChild("PlayQueue")
+    if not (uiComm and uiComm:IsA("RemoteEvent") and playQueueEv and playQueueEv:IsA("RemoteEvent")) then
+        return false
     end
 
-    local podState = nil
-    trackConn(sewerPodsRemote.OnClientEvent:Connect(function(kind, data)
+    local actId = (targetDiff == "Nightmare") and 2 or 1
+    local queueOpened = false
+    local conn = playQueueEv.OnClientEvent:Connect(function(kind, data)
         if kind == "State" and type(data) == "table" then
-            podState = data
-        elseif kind == "Closed" or kind == "Leave" or kind == "Left" then
-            podState = nil
-        elseif kind == "Notice" and type(data) == "string" then
-            logLine("SewerPod Notice: " .. data)
+            queueOpened = true
         end
-    end))
-
-    -- Enter SewerArea so FracturePods stream in & server sees us in Sewer
-    local okSA, sewerArea = pcall(function()
-        return require(ReplicatedStorage:WaitForChild("Libs"):WaitForChild("SewerArea", 10))
     end)
-    if okSA and type(sewerArea) == "table" and type(sewerArea.enter) == "function" then
-        if not (type(sewerArea.inSewer) == "function" and sewerArea.inSewer()) then
-            logLine("Entering SewerArea...")
-            pcall(sewerArea.enter)
-            task.wait(2.5)
+
+    logLine(string.format("PlayQueue: creating Kaiju City %s (Act %d)...", targetDiff, actId))
+    pcall(function()
+        uiComm:FireServer("PlayQueue/Create", {
+            GameScenarioID = actId,
+            GameType = "Raid",
+            MapName = "Kaiju City",
+            MapDisplayName = "Kaiju City",
+            Difficulty = targetDiff,
+            FriendsOnly = true,
+        })
+    end)
+
+    local t0 = os.clock()
+    while alive and not queueOpened and (os.clock() - t0) < 3.0 do
+        task.wait(0.15)
+    end
+    pcall(function() conn:Disconnect() end)
+
+    if queueOpened then
+        logLine("PlayQueue ready -> firing PlayQueue/Start (" .. targetDiff .. ")!")
+        pcall(function() uiComm:FireServer("PlayQueue/Start") end)
+        task.wait(4.5)
+        return true
+    end
+    return false
+end
+
+local function runLobbyLoop()
+    STATE.Phase = "Lobby"
+    logLine("Lobby ready — loading daily caps & background claims...")
+    pcall(getDailyCrystalStatus)
+
+    -- Run Lobby claims/codes/shops asynchronously so they NEVER block HUD or stage join!
+    task.spawn(function()
+        task.wait(0.4)
+        pcall(autoClaimDailyAndQuests, true)
+        pcall(autoBuyGoldBeastPacks)
+        pcall(autoBuyShopBeastCrystals)
+        pcall(autoRedeemCodes)
+    end)
+
+    -- Non-blocking SewerPods hook (works even if SewerPods replicates after SewerArea.enter)
+    local podState = nil
+    local sewerPodsHooked = nil
+    local function getSewerPodsRemote()
+        local rem = ReplicatedStorage:FindFirstChild("SewerPods")
+        if rem and rem:IsA("RemoteEvent") and rem ~= sewerPodsHooked then
+            sewerPodsHooked = rem
+            trackConn(rem.OnClientEvent:Connect(function(kind, data)
+                if kind == "State" and type(data) == "table" then
+                    podState = data
+                elseif kind == "Closed" or kind == "Leave" or kind == "Left" then
+                    podState = nil
+                elseif kind == "Notice" and type(data) == "string" then
+                    logLine("SewerPod: " .. data)
+                end
+            end))
         end
+        return (rem and rem:IsA("RemoteEvent")) and rem or nil
+    end
+
+    local function getSewerArea()
+        local okSA, sa = pcall(function()
+            local libs = ReplicatedStorage:FindFirstChild("Libs")
+            local mod = libs and libs:FindFirstChild("SewerArea")
+            return mod and require(mod) or nil
+        end)
+        return (okSA and type(sa) == "table") and sa or nil
     end
 
     local function findPodPosition()
@@ -1168,7 +1267,6 @@ local function runLobbyLoop()
             for _, pod in ipairs(pods:GetChildren()) do
                 local guiPart = pod:FindFirstChild("GuiContainer")
                 if guiPart and guiPart:IsA("BasePart") then
-                    -- Stand right on the pod pad below/in front of GuiContainer
                     return guiPart.CFrame.Position + Vector3.new(0, -3.5, 0)
                 end
                 local anyPart = pod:FindFirstChildWhichIsA("BasePart", true)
@@ -1177,82 +1275,110 @@ local function runLobbyLoop()
                 end
             end
         end
-        -- Verified fallback coordinates from Beast Trials.rbxl (FracturePod3)
         return Vector3.new(1307.2, 5.0, -110918.4)
     end
 
+    -- Give quick Lobby claims 1.2s head-start before teleporting out
+    task.wait(1.2)
     local lastShopCheck = os.clock()
+    local playQueueFailedCount = 0
+
     while alive do
-        refreshHud()
         if not CONFIG.Enabled then
             task.wait(0.5)
         else
             local wantDiff, reason, daily = chooseTargetDifficulty(podState and podState.Locks)
+            STATE.TargetDiff = wantDiff
+
             if wantDiff == "Stop" then
                 STATE.Phase = "DailyDone"
-                logLine(reason .. " — stopping idle in Lobby.")
+                logLine(reason .. " — idle in Lobby.")
                 CONFIG.Enabled = false
                 task.wait(2.0)
             elseif wantDiff == "WaitReset" then
                 STATE.Phase = "WaitReset"
                 STATE.LastStatus = string.format("175/175 DONE · Reset in %s", daily.resetText)
-                if podState then
-                    pcall(function() sewerPodsRemote:FireServer("Leave", nil) end)
+                local spRem = getSewerPodsRemote()
+                if podState and spRem then
+                    pcall(function() spRem:FireServer("Leave", nil) end)
                 end
-                -- Periodic 4h Gold BeastPack & Daily Login check while waiting for 00:00 UTC
                 if (os.clock() - lastShopCheck) >= 300 then
                     lastShopCheck = os.clock()
                     pcall(autoBuyGoldBeastPacks)
                     pcall(autoClaimDailyAndQuests, true)
                 end
-                task.wait(10.0)
+                task.wait(8.0)
             else
                 STATE.Phase = "Lobby"
-                pcall(function() sewerPodsRemote:FireServer("Sync", nil) end)
-                local char = LocalPlayer.Character
-                local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                if hrp and not podState then
-                    local podPos = findPodPosition()
-                    logLine("Stepping into Sewer FracturePod (" .. reason .. ")...")
-                    pcall(function()
-                        hrp.CFrame = CFrame.new(podPos)
-                    end)
-                    task.wait(1.2)
-                    -- Small nudge to ensure server touch/region trigger registers
-                    pcall(function()
-                        local hum = char:FindFirstChildOfClass("Humanoid")
-                        if hum then hum:MoveTo(podPos + Vector3.new(2, 0, 0)) end
-                    end)
-                    task.wait(1.5)
+
+                -- Method A: Instant PlayQueue/Create + Start from anywhere in Lobby!
+                if playQueueFailedCount < 2 and not podState then
+                    local okPQ = tryLobbyPlayQueueStart(wantDiff)
+                    if okPQ then
+                        playQueueFailedCount = 0
+                    else
+                        playQueueFailedCount += 1
+                        logLine("PlayQueue unavailable -> switching to Sewer FracturePod...")
+                    end
                 end
 
-                if podState then
-                    if podState.Starting == true then
-                        logLine("FracturePod starting — waiting for teleport...")
-                        task.wait(2.0)
-                    else
-                        local finalDiff, finalReason = chooseTargetDifficulty(podState.Locks)
-                        if finalDiff ~= "Nightmare" and finalDiff ~= "Normal" then
-                            pcall(function() sewerPodsRemote:FireServer("Leave", nil) end)
-                            task.wait(1.0)
-                        else
-                            if podState.Difficulty ~= finalDiff then
-                                logLine("Setting FracturePod -> " .. finalDiff .. " (" .. finalReason .. ")")
-                                pcall(function() sewerPodsRemote:FireServer("Difficulty", finalDiff) end)
-                                task.wait(0.6)
-                            end
-                            logLine("Starting FracturePod (" .. finalDiff .. ")...")
-                            pcall(function() sewerPodsRemote:FireServer("Start", nil) end)
-                            task.wait(3.5)
+                -- Method B: Fallback — Enter SewerArea & step into Sewer FracturePod!
+                if playQueueFailedCount >= 2 or podState then
+                    local sa = getSewerArea()
+                    if sa and type(sa.enter) == "function" and not (type(sa.inSewer) == "function" and sa.inSewer()) then
+                        if type(sa.ready) ~= "function" or sa.ready() then
+                            logLine("Entering SewerArea...")
+                            pcall(sa.enter)
+                            task.wait(2.5)
                         end
                     end
-                else
-                    -- Retry entering SewerArea if still outside
-                    if okSA and sewerArea and type(sewerArea.inSewer) == "function" and not sewerArea.inSewer() then
-                        pcall(sewerArea.enter)
-                        task.wait(2.5)
+
+                    local spRem = getSewerPodsRemote()
+                    if spRem then
+                        pcall(function() spRem:FireServer("Sync", nil) end)
+                    end
+
+                    local char = LocalPlayer.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    if hrp and not podState then
+                        local podPos = findPodPosition()
+                        logLine("Stepping into Sewer FracturePod (" .. reason .. ")...")
+                        pcall(function() hrp.CFrame = CFrame.new(podPos) end)
+                        task.wait(1.0)
+                        pcall(function()
+                            local hum = char:FindFirstChildOfClass("Humanoid")
+                            if hum then hum:MoveTo(podPos + Vector3.new(2, 0, 0)) end
+                        end)
+                        task.wait(1.4)
+                    end
+
+                    if podState and spRem then
+                        if podState.Starting == true then
+                            logLine("FracturePod starting — waiting for teleport...")
+                            task.wait(2.0)
+                        else
+                            local finalDiff, finalReason = chooseTargetDifficulty(podState.Locks)
+                            STATE.TargetDiff = finalDiff
+                            if finalDiff ~= "Nightmare" and finalDiff ~= "Normal" then
+                                pcall(function() spRem:FireServer("Leave", nil) end)
+                                task.wait(1.0)
+                            else
+                                if podState.Difficulty ~= finalDiff then
+                                    logLine("Setting FracturePod -> " .. finalDiff .. " (" .. finalReason .. ")")
+                                    pcall(function() spRem:FireServer("Difficulty", finalDiff) end)
+                                    task.wait(0.6)
+                                end
+                                logLine("Starting FracturePod (" .. finalDiff .. ")...")
+                                pcall(function() spRem:FireServer("Start", nil) end)
+                                task.wait(3.5)
+                            end
+                        end
                     else
-                        task.wait(2.0)
+                        -- Retry PlayQueue periodically too if SewerPods still nil
+                        if not spRem then
+                            playQueueFailedCount = 0
+                        end
+                        task.wait(1.8)
                     end
                 end
             end
@@ -2299,16 +2425,35 @@ end
 buildHud()
 startGcPulseAndLowRam()
 
-local pid = game.PlaceId
-if pid == PLACE_IDS.LOBBY or pid == PLACE_IDS.LOBBY_TEST then
-    task.spawn(runLobbyLoop)
-elseif pid == PLACE_IDS.MATCH then
-    task.spawn(runMatchLoop)
-else
-    logLine("Unknown PlaceId " .. tostring(pid) .. " — defaulting to Match mode if KaijuRaid exists")
-    if ReplicatedStorage:FindFirstChild("KaijuRaid") then
-        task.spawn(runMatchLoop)
-    else
-        task.spawn(runLobbyLoop)
+-- Dedicated non-blocking HUD & Daily-Cap refresher (never freezes on "Initializing...")
+task.spawn(function()
+    while alive do
+        pcall(refreshHud)
+        task.wait(0.35)
     end
+end)
+task.spawn(function()
+    while alive do
+        pcall(getDailyCrystalStatus)
+        task.wait(2.0)
+    end
+end)
+
+local function runSafe(label, fn)
+    task.spawn(function()
+        local ok, err = xpcall(fn, function(e)
+            return tostring(e) .. "\n" .. (debug and debug.traceback and debug.traceback("", 2) or "")
+        end)
+        if not ok then
+            STATE.Phase = "Error"
+            logLine("ERR(" .. label .. "): " .. (string.match(tostring(err), "^([^\n]+)") or tostring(err)))
+            pcall(warn, "[KaijuFarm FATAL " .. label .. "]\n" .. tostring(err))
+        end
+    end)
+end
+
+if isLobbyPlace() then
+    runSafe("Lobby", runLobbyLoop)
+else
+    runSafe("Match", runMatchLoop)
 end
