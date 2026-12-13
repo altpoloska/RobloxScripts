@@ -1021,23 +1021,208 @@ local function httpPostJson(url, bodyTable)
     return okReq
 end
 
-local function getPlayerLevel()
-    local prof = getLocalProfile()
-    if prof then
-        local okL, lvl = pcall(function() return prof:GetField("Level") end)
-        if okL and tonumber(lvl) then
-            return math.floor(tonumber(lvl))
+local function fmtInt(n)
+    local num = math.floor(tonumber(n) or 0)
+    local sign = num < 0 and "-" or ""
+    local s = tostring(math.abs(num))
+    local out = string.reverse((string.gsub(string.reverse(s), "(%d%d%d)", "%1,")))
+    if string.sub(out, 1, 1) == "," then
+        out = string.sub(out, 2)
+    end
+    return sign .. out
+end
+
+local function fmtClockMS(sec)
+    local t = math.max(0, math.floor(tonumber(sec) or 0))
+    return string.format("%d:%02d", math.floor(t / 60), t % 60)
+end
+
+local function calcRequiredPlayerXp(level)
+    local lvl = math.max(0, math.floor(tonumber(level) or 0))
+    local okGF, gf = pcall(function()
+        local libs = ReplicatedStorage:FindFirstChild("Libs")
+        local mod = libs and libs:FindFirstChild("GameFunctions")
+        return mod and require(mod) or nil
+    end)
+    if okGF and type(gf) == "table" and type(gf.CalculateEXPFromLevel) == "function" then
+        local ok, req = pcall(gf.CalculateEXPFromLevel, gf, lvl)
+        if ok and type(req) == "number" and req > 0 then
+            return math.floor(req + 0.5)
         end
     end
-    local okLS, lsLvl = pcall(function()
+    return math.floor(((lvl + 1) ^ 2) / 10 + 70 + 0.5)
+end
+
+local function buildPlayerText()
+    local playerLabel = CONFIG.HidePlayer and ("||" .. LocalPlayer.Name .. "||") or LocalPlayer.Name
+    local lvl, curXp = nil, nil
+    local prof = getLocalProfile()
+    if prof then
+        local okL, lv = pcall(function() return prof:GetField("Level") end)
+        local okX, xv = pcall(function() return prof:GetField("XP") end)
+        if okL and tonumber(lv) then lvl = math.floor(tonumber(lv)) end
+        if okX and tonumber(xv) then curXp = math.floor(tonumber(xv)) end
+    end
+    if not lvl then
         local ls = LocalPlayer:FindFirstChild("leaderstats")
         local v = ls and ls:FindFirstChild("Level")
-        return v and tonumber(v.Value)
-    end)
-    if okLS and lsLvl then return math.floor(lsLvl) end
-    local attr = tonumber(LocalPlayer:GetAttribute("Level"))
-    if attr then return math.floor(attr) end
-    return nil
+        if v and tonumber(v.Value) then lvl = math.floor(tonumber(v.Value)) end
+    end
+    local reqXp = lvl and calcRequiredPlayerXp(lvl) or nil
+    return string.format(
+        "%s - %s level [%s/%s XP]",
+        playerLabel,
+        lvl and tostring(lvl) or "?",
+        curXp and fmtInt(curXp) or "?",
+        reqXp and fmtInt(reqXp) or "?"
+    )
+end
+
+local function readMatchDamageAndKills()
+    local dmg, kills = nil, nil
+    local ns = LocalPlayer:FindFirstChild("notSavable")
+    if ns then
+        local dObj = ns:FindFirstChild("damage")
+        if dObj and dObj:IsA("ValueBase") and tonumber(dObj.Value) then
+            dmg = math.max(0, math.floor(tonumber(dObj.Value)))
+        end
+        local kObj = ns:FindFirstChild("kills")
+        if kObj and kObj:IsA("ValueBase") and tonumber(kObj.Value) then
+            kills = math.max(0, math.floor(tonumber(kObj.Value)))
+        end
+    end
+    if dmg == nil or kills == nil then
+        local sumD, sumK = 0, 0
+        local placedFolder = Workspace:FindFirstChild("UnitsPlaced")
+        if placedFolder then
+            for _, u in ipairs(placedFolder:GetChildren()) do
+                local cfg = u:FindFirstChild("configuration")
+                local owner = cfg and cfg:FindFirstChild("Owner")
+                local isMine = false
+                if owner then
+                    if owner:IsA("StringValue") then
+                        isMine = (owner.Value == LocalPlayer.Name)
+                    elseif owner:IsA("ObjectValue") then
+                        isMine = (owner.Value == LocalPlayer)
+                    end
+                end
+                if isMine then
+                    local td = cfg and cfg:FindFirstChild("TotalDamage")
+                    if td and td:IsA("ValueBase") and tonumber(td.Value) then
+                        sumD += math.max(0, math.floor(tonumber(td.Value)))
+                    end
+                    local tk = tonumber(u:GetAttribute("Eliminations")) or tonumber(u:GetAttribute("Takedowns")) or 0
+                    sumK += math.max(0, math.floor(tk))
+                end
+            end
+        end
+        if dmg == nil then dmg = sumD end
+        if kills == nil then kills = sumK end
+    end
+    return dmg or 0, kills or 0
+end
+
+local function readCurrencies()
+    local gems, gold = nil, nil
+    local prof = getLocalProfile()
+    if prof then
+        local okC, cur = pcall(function() return prof:GetField("Currencies") end)
+        if okC and type(cur) == "table" then
+            if tonumber(cur.Gems) then gems = math.floor(tonumber(cur.Gems)) end
+            if tonumber(cur.Gold) then gold = math.floor(tonumber(cur.Gold)) end
+        end
+    end
+    return gems, gold
+end
+
+local function buildBoardUnitsAndSuitText()
+    local lines = {}
+    local metaByUuid = {}
+    local metaByName = {}
+    local prof = getLocalProfile()
+    local reg = getRegistry()
+    local unitsReg = reg and reg.Units
+    if prof then
+        local okS, sb = pcall(function() return prof:GetField("Slotbar") end)
+        if okS and type(sb) == "table" then
+            for _, entry in pairs(sb) do
+                if type(entry) == "table" and type(entry.UnitName) == "string" then
+                    local uDef = unitsReg and unitsReg[entry.UnitName]
+                    local cfg = uDef and uDef.configuration or {}
+                    local disp = cfg.DisplayName or entry.UnitName
+                    local tr = ""
+                    if type(entry.Traits) == "table" and #entry.Traits > 0 then
+                        tr = table.concat(entry.Traits, ", ")
+                    end
+                    local isFarm = (cfg.Archetype == "Farm" or cfg.UnitType == "Farm"
+                        or string.find(string.lower(entry.UnitName .. " " .. disp), "speedwagon", 1, true) ~= nil
+                        or string.find(string.lower(entry.UnitName .. " " .. disp), "speedcart", 1, true) ~= nil
+                        or string.find(string.lower(entry.UnitName .. " " .. disp), "bulma", 1, true) ~= nil)
+                    local info = { display = disp, trait = tr, isFarm = isFarm }
+                    if entry.UUID then metaByUuid[entry.UUID] = info end
+                    metaByName[entry.UnitName] = info
+                end
+            end
+        end
+    end
+
+    local placedFolder = Workspace:FindFirstChild("UnitsPlaced")
+    if placedFolder then
+        local buckets = {}
+        for _, m in ipairs(placedFolder:GetChildren()) do
+            if m:IsA("Model") then
+                local cfg = m:FindFirstChild("configuration")
+                local owner = cfg and cfg:FindFirstChild("Owner")
+                local isMine = false
+                if owner then
+                    if owner:IsA("StringValue") then isMine = (owner.Value == LocalPlayer.Name)
+                    elseif owner:IsA("ObjectValue") then isMine = (owner.Value == LocalPlayer) end
+                end
+                if isMine then
+                    local uuid = m:GetAttribute("UUID")
+                    local info = (uuid and metaByUuid[uuid]) or metaByName[m.Name]
+                    if not (info and info.isFarm) then
+                        local uDisp = (info and info.display) or m.Name
+                        local cu = cfg and cfg:FindFirstChild("CurrentUpgrade")
+                        local upg = (cu and math.floor(tonumber(cu.Value) or 0)) or 0
+                        local tr = (info and info.trait) or ""
+                        local key = uDisp .. "|" .. tostring(upg) .. "|" .. tr
+                        local b = buckets[key]
+                        if not b then
+                            b = { unit = uDisp, upgrade = upg, trait = tr, count = 0 }
+                            buckets[key] = b
+                        end
+                        b.count += 1
+                    end
+                end
+            end
+        end
+        local list = {}
+        for _, b in pairs(buckets) do table.insert(list, b) end
+        table.sort(list, function(a, b)
+            if a.upgrade ~= b.upgrade then return a.upgrade > b.upgrade end
+            if a.count ~= b.count then return a.count > b.count end
+            return a.unit < b.unit
+        end)
+        for _, b in ipairs(list) do
+            local trPart = (b.trait ~= "") and (" [" .. b.trait .. "]") or ""
+            local cntPart = (b.count > 1) and (" x" .. tostring(b.count)) or ""
+            table.insert(lines, string.format("%s: Lv. %d%s%s", b.unit, b.upgrade, trPart, cntPart))
+        end
+    end
+
+    table.insert(lines, string.format("Class: %s (Shrooms: %d)", tostring(STATE.Class or CONFIG.KaijuClass), STATE.MushroomsCleared))
+    local suitParts = {}
+    for _, nodeId in ipairs({ "Muscles", "Neural", "Efficiency", "Sensors", "Core", "Reinforced", "Precision", "Recovery", "Sync", "Overdrive", "Adaptive", "Amplification", "Tactical" }) do
+        local rk = tonumber(STATE.SuitNodes[nodeId]) or 0
+        if rk > 0 then
+            table.insert(suitParts, string.format("%s R%d", nodeId, rk))
+        end
+    end
+    if #suitParts > 0 then
+        table.insert(lines, "Suit: " .. table.concat(suitParts, ", "))
+    end
+    return (#lines > 0) and table.concat(lines, "\n") or "No placed unit data"
 end
 
 local function countInventoryItem(itemName)
@@ -1067,77 +1252,105 @@ local function countInventoryItem(itemName)
     return math.floor(total)
 end
 
-local function getOwnedRerolls()
-    return countInventoryItem("BeastCrystal"), countInventoryItem("TraitCrystal")
-end
-
-local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
+local function sendRunWebhook(won, durationSec, earned, unitEquipLines, rareDrops, xpEarned)
     if CONFIG.WebhookUrl == "" then return end
     if won and not CONFIG.WebhookOnVictory then return end
     if (not won) and not CONFIG.WebhookOnDefeat then return end
 
     local isJackpot = (#rareDrops > 0)
     local activeDiff = getActiveDifficulty()
-    local color = isJackpot and 0xFFD23F or (won and 0x4CE37A or 0xE84C5C)
+    local color = isJackpot and 0xFFD23F or (won and 0x57F287 or 0xED4245)
     local title = isJackpot
-        and string.format("JACKPOT! %s — Kaiju City (%s)", won and "VICTORY" or "DEFEAT", activeDiff)
-        or string.format("%s — Kaiju City (%s)", won and "VICTORY" or "DEFEAT", activeDiff)
+        and string.format("JACKPOT! %s - Anime Reborn", won and "VICTORY" or "DEFEAT")
+        or string.format("%s - Anime Reborn", won and "VICTORY" or "DEFEAT")
 
-    local playerLabel = CONFIG.HidePlayer and ("||" .. LocalPlayer.Name .. "||") or LocalPlayer.Name
-    local playerLvl = getPlayerLevel()
-    local levelLabel = playerLvl and string.format("`Lvl %d`", playerLvl) or "`N/A`"
-    local ownedBeast, ownedTrait = getOwnedRerolls()
-    local invLine = (ownedBeast ~= nil)
-        and string.format("\nIn Inventory: `%d Beast Rerolls` | `%d Trait Rerolls`", ownedBeast, ownedTrait or 0)
-        or ""
+    local ownedCores  = countInventoryItem("KaijuCores")
+    local ownedPacks  = countInventoryItem("BeastPack")
+    local ownedBeast  = countInventoryItem("BeastCrystal")
+    local ownedTrait  = countInventoryItem("TraitCrystal")
+    local gems, gold  = readCurrencies()
+    local daily       = getDailyCrystalStatus()
+    local dmg, kills  = readMatchDamageAndKills()
 
+    local balLines = {}
+    if ownedCores ~= nil then table.insert(balLines, "Kaiju Cores: " .. fmtInt(ownedCores)) end
+    if ownedPacks ~= nil then table.insert(balLines, "Beast Pack: " .. fmtInt(ownedPacks)) end
+    if ownedBeast ~= nil then
+        table.insert(balLines, string.format(
+            "Beast Crystal: %s (Daily NM %d/%d | NR %d/%d · %d/%d)",
+            fmtInt(ownedBeast), daily.nmGot, daily.nmCap, daily.nrGot, daily.nrCap, daily.totalGot, daily.totalCap
+        ))
+    else
+        table.insert(balLines, string.format(
+            "Daily Rerolls: NM %d/%d | NR %d/%d (%d/%d)",
+            daily.nmGot, daily.nmCap, daily.nrGot, daily.nrCap, daily.totalGot, daily.totalCap
+        ))
+    end
+    if gems ~= nil then table.insert(balLines, "Gems: " .. fmtInt(gems)) end
+    if gold ~= nil then table.insert(balLines, "Gold: " .. fmtInt(gold)) end
+    if ownedTrait ~= nil then table.insert(balLines, "Trait Crystal: " .. fmtInt(ownedTrait)) end
+
+    local rewLines = {}
+    if (earned.cores or 0) > 0 then
+        local ownPart = ownedCores and (" **[" .. fmtInt(ownedCores) .. "]**") or ""
+        table.insert(rewLines, string.format("+%s Kaiju Cores%s", fmtInt(earned.cores), ownPart))
+    end
+    if (earned.packs or 0) > 0 then
+        local ownPart = ownedPacks and (" **[" .. fmtInt(ownedPacks) .. "]**") or ""
+        table.insert(rewLines, string.format("+%s Beast Pack%s", fmtInt(earned.packs), ownPart))
+    end
+    if (earned.crystals or 0) > 0 then
+        local ownPart = ownedBeast and (" **[" .. fmtInt(ownedBeast) .. "]**") or ""
+        table.insert(rewLines, string.format("+%s Beast Crystal%s (Session: +%s)", fmtInt(earned.crystals), ownPart, fmtInt(STATE.TotalCrystals)))
+    end
+    if (earned.traitCrystals or 0) > 0 then
+        local ownPart = ownedTrait and (" **[" .. fmtInt(ownedTrait) .. "]**") or ""
+        table.insert(rewLines, string.format("+%s Trait Crystal%s", fmtInt(earned.traitCrystals), ownPart))
+    end
+    if tonumber(xpEarned) and tonumber(xpEarned) > 0 then
+        table.insert(rewLines, string.format("+%s Player EXP", fmtInt(xpEarned)))
+    end
+
+    local losses = math.max(0, STATE.SessionRuns - STATE.SessionWins)
     local wr = STATE.SessionRuns > 0 and math.floor((STATE.SessionWins / STATE.SessionRuns) * 100 + 0.5) or 0
-    local daily = getDailyCrystalStatus()
+    local macroLabel = string.format("Kaiju %s Auto", activeDiff)
+
     local fields = {
         {
-            name = "Player",
-            value = playerLabel,
-            inline = true,
-        },
-        {
-            name = "Level",
-            value = levelLabel,
-            inline = true,
+            name = "Balances",
+            value = (#balLines > 0) and table.concat(balLines, "\n") or "Unavailable",
+            inline = false,
         },
         {
             name = "Rewards",
-            value = (#rewardSummary > 0) and table.concat(rewardSummary, "\n") or "None parsed",
+            value = (#rewLines > 0) and table.concat(rewLines, "\n") or "None",
             inline = false,
         },
         {
-            name = "Rerolls Farmed",
+            name = "Units / Equipment",
+            value = (#unitEquipLines > 0) and table.concat(unitEquipLines, "\n") or "None",
+            inline = false,
+        },
+        {
+            name = "Match stats",
             value = string.format(
-                "Session Farmed: **`+%d Beast Rerolls`**%s\nDaily Today (00:00 UTC): NM `%d/%d`%s | NR `%d/%d`%s (**`%d/%d`** · Reset `%s`)%s",
-                STATE.TotalCrystals,
-                (STATE.TotalTraitCrystals > 0) and string.format(" | `+%d Trait Rerolls`", STATE.TotalTraitCrystals) or "",
-                daily.nmGot, daily.nmCap, daily.nmDone and " DONE" or "",
-                daily.nrGot, daily.nrCap, daily.nrDone and " DONE" or "",
-                daily.totalGot, daily.totalCap, daily.resetText,
-                invLine
+                "Time: **%s**\nDamage: **%s**\nKills: **%s**\nMacro: `%s`\nSession: **%dW / %dL (%d%%)**",
+                fmtClockMS(durationSec),
+                fmtInt(dmg),
+                fmtInt(kills),
+                macroLabel,
+                STATE.SessionWins, losses, wr
             ),
             inline = false,
         },
         {
-            name = "Match Stats",
-            value = string.format(
-                "Time: `%dm %02ds` | Wave: `%d/30`\nClass: `%s` | Shrooms cleared: `%d`\nSession: `%dW / %dR (%d%% WR)`",
-                math.floor(durationSec / 60), math.floor(durationSec % 60), STATE.Wave,
-                tostring(STATE.Class or CONFIG.KaijuClass), STATE.MushroomsCleared,
-                STATE.SessionWins, STATE.SessionRuns, wr
-            ),
+            name = "Player",
+            value = buildPlayerText(),
             inline = false,
         },
         {
-            name = "Session Totals",
-            value = string.format(
-                "Kaiju Cores: `+%d` | Beast Packs: `+%d` | Beast Rerolls: `+%d`\nKafka Drops: `+%d` | No.9 Cores: `+%d`",
-                STATE.TotalCores, STATE.TotalPacks, STATE.TotalCrystals, STATE.TotalKafkas, STATE.TotalNo9Cores
-            ),
+            name = "Units",
+            value = buildBoardUnitsAndSuitText(),
             inline = false,
         },
     }
@@ -1160,11 +1373,10 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
         embeds = {
             {
                 title = title,
-                description = string.format("**Beast Trials — Kaiju City** · %s · Wave %d/30", activeDiff, STATE.Wave),
+                description = string.format("**Kaiju City** - Wave %d/30 - Raid - %s", STATE.Wave, activeDiff),
                 color = color,
                 fields = fields,
-                footer = { text = "PoloskaHub · Kaiju City v2.6 (" .. CONFIG.Strategy .. ")" },
-                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                footer = { text = "PoloskaHub" },
             }
         }
     }
@@ -2202,7 +2414,7 @@ local function runMatchLoop()
     --   EndGame.OnClientEvent(won, matchTime, stars, rewards, starRewards, xp, units, starsMet)
     local endGameEv = events and events:FindFirstChild("EndGame")
     local replayScheduled = false
-    local function handleRunEnd(wonArg, matchTime, rewardsTbl, starRewardsTbl, unitsTbl)
+    local function handleRunEnd(wonArg, matchTime, rewardsTbl, starRewardsTbl, unitsTbl, xpArg)
         if STATE.MatchEnded then return end
         STATE.MatchEnded = true
         STATE.Phase = "EndGame"
@@ -2210,7 +2422,8 @@ local function runMatchLoop()
         local dur = tonumber(matchTime) or math.max(1, os.clock() - STATE.RunStartClock)
 
         local won = (wonArg == true)
-        local rewardLines = {}
+        local earned = { cores = 0, packs = 0, crystals = 0, traitCrystals = 0 }
+        local unitEquipLines = {}
         local rareDrops = {}
 
         local parsedCrystals = 0
@@ -2222,30 +2435,29 @@ local function runMatchLoop()
                 elseif type(k) == "string" and tonumber(v) and tonumber(v) > 0 then
                     local amt = math.floor(tonumber(v))
                     if k == "KaijuCores" then
+                        earned.cores += amt
                         STATE.TotalCores += amt
-                        table.insert(rewardLines, string.format("+%d Kaiju Cores", amt))
                     elseif k == "BeastPack" then
+                        earned.packs += amt
                         STATE.TotalPacks += amt
-                        table.insert(rewardLines, string.format("+%d Beast Pack", amt))
                     elseif k == "BeastCrystal" then
                         parsedCrystals += amt
-                        table.insert(rewardLines, string.format("+%d Beast Crystal", amt))
                     elseif k == "TraitCrystal" then
+                        earned.traitCrystals += amt
                         STATE.TotalTraitCrystals += amt
-                        table.insert(rewardLines, string.format("+%d Trait Crystal", amt))
                     elseif k == "KaijuNo9Core" then
                         STATE.TotalNo9Cores += amt
-                        table.insert(rewardLines, string.format("**+%d Kaiju No. 9 Core**", amt))
+                        table.insert(unitEquipLines, string.format("**+%d Kaiju No. 9 Core**", amt))
                         table.insert(rareDrops, "Kaiju No. 9 Core!")
                     elseif string.find(string.lower(k), "kafka") then
                         STATE.TotalKafkas += amt
-                        table.insert(rewardLines, string.format("**+%d KAFKA (SECRET)!**", amt))
+                        table.insert(unitEquipLines, string.format("**+%d KAFKA (SECRET)!**", amt))
                         table.insert(rareDrops, "KAFKA (SECRET)!")
                     end
                 elseif type(v) == "string" then
                     if string.find(string.lower(v), "kafka") then
                         STATE.TotalKafkas += 1
-                        table.insert(rewardLines, "**+1 KAFKA (SECRET)!**")
+                        table.insert(unitEquipLines, "**+1 KAFKA (SECRET)!**")
                         table.insert(rareDrops, "KAFKA (SECRET)!")
                     end
                 end
@@ -2271,21 +2483,19 @@ local function runMatchLoop()
             and (invNow - STATE.RunStartBeastInv) or 0
         local trueCrystals = math.max(parsedCrystals, invDelta)
         if trueCrystals > 0 then
+            earned.crystals = trueCrystals
             STATE.TotalCrystals += trueCrystals
             recordLocalDailyCrystalDrop(getActiveDifficulty(), trueCrystals)
-            if trueCrystals > parsedCrystals and parsedCrystals > 0 then
-                for idxR, line in ipairs(rewardLines) do
-                    if string.find(line, "Beast Crystal", 1, true) then
-                        rewardLines[idxR] = string.format("+%d Beast Crystal", trueCrystals)
-                        break
-                    end
-                end
-            elseif parsedCrystals == 0 then
-                table.insert(rewardLines, string.format("+%d Beast Crystal", trueCrystals))
-            end
         end
         if invNow ~= nil then
             STATE.RunStartBeastInv = invNow
+        end
+
+        local xpEarned = 0
+        if tonumber(xpArg) then
+            xpEarned = math.floor(tonumber(xpArg))
+        elseif type(xpArg) == "table" then
+            xpEarned = math.floor(tonumber(xpArg.Player or xpArg.XP or xpArg.xp or xpArg.Amount or 0) or 0)
         end
 
         -- Check daily reroll milestones for Discord highlight
@@ -2301,7 +2511,7 @@ local function runMatchLoop()
         logLine(string.format("Match finished (%s) in %dm%02ds at W%d | Daily NM %d/%d NR %d/%d",
             won and "VICTORY" or "DEFEAT", math.floor(dur/60), math.floor(dur%60), STATE.Wave,
             dailyNow.nmGot, dailyNow.nmCap, dailyNow.nrGot, dailyNow.nrCap))
-        pcall(sendRunWebhook, won, dur, rewardLines, rareDrops)
+        pcall(sendRunWebhook, won, dur, earned, unitEquipLines, rareDrops, xpEarned)
 
         if CONFIG.AutoReplay and not replayScheduled then
             replayScheduled = true
@@ -2344,8 +2554,8 @@ local function runMatchLoop()
     end
 
     if endGameEv and endGameEv:IsA("RemoteEvent") then
-        trackConn(endGameEv.OnClientEvent:Connect(function(wonArg, matchTime, _stars, rewardsTbl, starRewardsTbl, _xp, unitsTbl)
-            handleRunEnd(wonArg, matchTime, rewardsTbl, starRewardsTbl, unitsTbl)
+        trackConn(endGameEv.OnClientEvent:Connect(function(wonArg, matchTime, _stars, rewardsTbl, starRewardsTbl, xpArg, unitsTbl)
+            handleRunEnd(wonArg, matchTime, rewardsTbl, starRewardsTbl, unitsTbl, xpArg)
         end))
     end
 
