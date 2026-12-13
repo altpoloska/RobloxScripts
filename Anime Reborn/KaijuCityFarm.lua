@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Boss-Slayer v2.6
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.7
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -150,13 +150,17 @@ local CONFIG = {
     WebhookOnDefeat     = readBoolOpt({ "webhookOnDefeat", "WebhookOnDefeat" }, true),
     Disable3DRender     = disable3dInit,
     LowRamMode          = (lowRamExplicit == true) or ((lowRamExplicit ~= false) and disable3dInit),
+    FpsBoost            = readBoolOpt({ "fpsBoost", "FpsBoost", "ultraFpsBoost", "UltraFpsBoost" }, true),
+    HideEnemies         = readBoolOpt({ "hideEnemies", "HideEnemies", "removeEnemies", "RemoveEnemies" }, true),
+    HideMap             = readBoolOpt({ "hideMap", "HideMap", "stripMap", "StripMap" }, true),
+    HideUnitVisuals     = readBoolOpt({ "hideUnitVisuals", "HideUnitVisuals" }, true),
     GcPulseOffSeconds   = readNumOpt({ "gcPulseOffSec", "gcPulseOffSeconds" }, 8.0),
     GcPulseFrames       = readNumOpt({ "gcPulseFrames" }, 10),
     LogToFile           = readBoolOpt({ "logToFile", "LogToFile" }, false),
     LogFileName         = "kaiju_city_farm_log.txt",
 }
 
-if CONFIG.LowRamMode then
+if CONFIG.LowRamMode or CONFIG.FpsBoost then
     pcall(function()
         ReplicatedStorage:SetAttribute("AssetWarmupOff", true)
     end)
@@ -386,31 +390,254 @@ local function apply3dRenderState(disabled)
     end
 end
 
-local function startGcPulseAndLowRam()
-    if CONFIG.LowRamMode then
+-- Ghost-Shell Enemy Stripper (0 triangles, 0 bone skinning, 0 billboards, ZERO errors!):
+-- Verified against ReplicatedStorage.EnemyClient.Movement: Movement ONLY moves Body.HumanoidRootPart!
+-- Keeping an invisible HumanoidRootPart preserves 100% live boss coordinates for our W30 ability trigger!
+local function stripEnemyModelToGhostShell(model)
+    if not (model and model.Parent) then return end
+    -- Stop all skeletal animation tracks first, then destroy Animator (huge CPU savings on 250 Chaos mobs!)
+    for _, d in ipairs(model:GetDescendants()) do
+        if d:IsA("Animator") then
+            pcall(function()
+                for _, tr in ipairs(d:GetPlayingAnimationTracks()) do
+                    pcall(function() tr:Stop(0) end)
+                end
+            end)
+            pcall(function() d:Destroy() end)
+        end
+    end
+    for _, ch in ipairs(model:GetChildren()) do
+        if ch.Name == "HumanoidRootPart" and ch:IsA("BasePart") then
+            pcall(function()
+                ch.Transparency = 1
+                ch.CastShadow = false
+                ch.CanCollide = false
+                ch.CanTouch = false
+                ch.CanQuery = false
+            end)
+            for _, sub in ipairs(ch:GetChildren()) do
+                pcall(function() sub:Destroy() end)
+            end
+        elseif ch.Name ~= "AnimationController" then
+            pcall(function() ch:Destroy() end)
+        end
+    end
+end
+
+local function stripVisualModel(model)
+    if not (model and model.Parent) then return end
+    for _, d in ipairs(model:GetDescendants()) do
+        if d:IsA("Animator") then
+            pcall(function()
+                for _, tr in ipairs(d:GetPlayingAnimationTracks()) do
+                    pcall(function() tr:Stop(0) end)
+                end
+                d:Destroy()
+            end)
+        elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("Fire") or d:IsA("Smoke")
+            or d:IsA("Sparkles") or d:IsA("Highlight") or d:IsA("PointLight") or d:IsA("SpotLight")
+            or d:IsA("SurfaceLight") or d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance")
+            or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("Accessory") or d:IsA("Clothing") then
+            pcall(function() d:Destroy() end)
+        elseif d:IsA("BasePart") then
+            pcall(function()
+                d.Transparency = 1
+                d.CastShadow = false
+                d.CanCollide = false
+                d.CanTouch = false
+                d.CanQuery = false
+            end)
+        end
+    end
+end
+
+local function applyUltraFpsBoost()
+    local boostOn = CONFIG.FpsBoost or CONFIG.LowRamMode
+    if not boostOn then return end
+
+    -- 1. Minimum GPU lighting + graphics quality Level01
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+        Lighting.FogStart = 9e9
+        Lighting.Brightness = 1
+        for _, eff in ipairs(Lighting:GetChildren()) do
+            if eff:IsA("PostEffect") then
+                eff.Enabled = false
+            elseif eff:IsA("Atmosphere") or eff:IsA("Clouds") or eff:IsA("Sky") then
+                pcall(function() eff:Destroy() end)
+            end
+        end
+        if type(sethiddenproperty) == "function" then
+            pcall(sethiddenproperty, Lighting, "Technology", Enum.Technology.Compatibility)
+        end
         pcall(function()
-            Lighting.GlobalShadows = false
-            Lighting.FogEnd = 9e9
-            for _, eff in ipairs(Lighting:GetChildren()) do
-                if eff:IsA("PostEffect") or eff:IsA("Atmosphere") then
-                    eff.Enabled = false
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+        end)
+    end)
+
+    -- 2. Match-only aggressive workspace strip (NEVER touches Lobby SewerArea/Pods, GroundPlacements, AirPlacements, MultiPath, KaijuInfestation, UnitsPlaced, or NPC!)
+    local inMatch = (game.PlaceId == PLACE_IDS.MATCH) or (ReplicatedStorage:FindFirstChild("KaijuRaid") ~= nil)
+    if not inMatch then return end
+
+    -- 2A. Strip ~7,400 decorative map/debris/terrain parts while preserving Map.Parts floor collision!
+    if CONFIG.HideMap then
+        task.spawn(function()
+            pcall(function()
+                local ter = Workspace:FindFirstChildOfClass("Terrain")
+                if ter then ter:Clear() end
+            end)
+            for _, topName in ipairs({ "Debris", "ArrowPath", "IC_WeatherFX", "RangeIndicators", "Visualize", "Temp", "BindingVowsTrainArrows", "SecretTrailNPCs" }) do
+                local f = Workspace:FindFirstChild(topName)
+                if f then
+                    for _, ch in ipairs(f:GetChildren()) do
+                        pcall(function() ch:Destroy() end)
+                    end
                 end
             end
-            SoundService.RespectFilteringEnabled = true
-        end)
-        task.spawn(function()
-            while alive do
-                if CONFIG.LowRamMode then
-                    for _, folderName in ipairs({ "Effects", "Debris", "DamageNumbers" }) do
-                        local f = Workspace:FindFirstChild(folderName)
-                        if f then
-                            for _, ch in ipairs(f:GetChildren()) do
-                                pcall(function() ch:Destroy() end)
-                            end
+            local mapFolder = Workspace:FindFirstChild("Map")
+            if mapFolder then
+                for _, subName in ipairs({ "Props", "RoadStuff", "Buildings", "PathTiles", "VFX", "Portals" }) do
+                    local sub = mapFolder:FindFirstChild(subName)
+                    if sub then
+                        pcall(function() sub:Destroy() end)
+                    end
+                end
+                local parts = mapFolder:FindFirstChild("Parts")
+                if parts then
+                    for _, d in ipairs(parts:GetDescendants()) do
+                        if d:IsA("BasePart") then
+                            pcall(function()
+                                d.Material = Enum.Material.SmoothPlastic
+                                d.CastShadow = false
+                                d.Reflectance = 0
+                            end)
+                        elseif d:IsA("Texture") or d:IsA("Decal") or d:IsA("SurfaceAppearance") then
+                            pcall(function() d:Destroy() end)
                         end
                     end
                 end
-                task.wait(6)
+            end
+        end)
+    end
+
+    -- 2B. Ghost-Shell Enemy Stripper on NPC_Client_Models & AllyNPC_Client_Models (eliminates 250 animated Chaos meshes!)
+    if CONFIG.HideEnemies then
+        local function hookEnemyFolder(folderName)
+            local function attach(folder)
+                for _, ch in ipairs(folder:GetChildren()) do
+                    task.defer(stripEnemyModelToGhostShell, ch)
+                end
+                trackConn(folder.ChildAdded:Connect(function(ch)
+                    -- Wait 0.06s so EnemyClient.Enemy:Initialize() finishes cleanly with zero nil errors, then strip!
+                    task.delay(0.06, function()
+                        if alive and (CONFIG.HideEnemies or CONFIG.FpsBoost) then
+                            stripEnemyModelToGhostShell(ch)
+                        end
+                    end)
+                end))
+            end
+            local existing = Workspace:FindFirstChild(folderName)
+            if existing then
+                attach(existing)
+            else
+                task.spawn(function()
+                    local f = Workspace:WaitForChild(folderName, 15)
+                    if alive and f then attach(f) end
+                end)
+            end
+        end
+        hookEnemyFolder("NPC_Client_Models")
+        hookEnemyFolder("AllyNPC_Client_Models")
+    end
+
+    -- 2C. Strip heavy unit visual models (UnitVisuals only — NEVER touches UnitsPlaced server data/attributes!)
+    if CONFIG.HideUnitVisuals then
+        local function attachUnitVis(folder)
+            for _, ch in ipairs(folder:GetChildren()) do
+                task.defer(stripVisualModel, ch)
+            end
+            trackConn(folder.ChildAdded:Connect(function(ch)
+                task.delay(0.12, function()
+                    if alive and CONFIG.HideUnitVisuals then
+                        stripVisualModel(ch)
+                    end
+                end)
+            end))
+        end
+        local uv = Workspace:FindFirstChild("UnitVisuals")
+        if uv then
+            attachUnitVis(uv)
+        else
+            task.spawn(function()
+                local f = Workspace:WaitForChild("UnitVisuals", 15)
+                if alive and f then attachUnitVis(f) end
+            end)
+        end
+    end
+
+    -- 2D. Instant VFX / Effects / DamageNumbers destroyer
+    for _, vfxName in ipairs({ "Effects", "Debris", "Temp", "Visualize", "RangeIndicators" }) do
+        local f = Workspace:FindFirstChild(vfxName)
+        if f then
+            for _, ch in ipairs(f:GetChildren()) do pcall(function() ch:Destroy() end) end
+            trackConn(f.ChildAdded:Connect(function(ch)
+                task.defer(function() pcall(function() ch:Destroy() end) end)
+            end))
+        end
+    end
+    local dmgNums = Workspace:FindFirstChild("DamageNumbers")
+    if dmgNums then
+        for _, ch in ipairs(dmgNums:GetDescendants()) do
+            if ch:IsA("BillboardGui") then pcall(function() ch.Enabled = false end) end
+        end
+        trackConn(dmgNums.DescendantAdded:Connect(function(ch)
+            if ch:IsA("BillboardGui") then pcall(function() ch.Enabled = false end) end
+        end))
+    end
+
+    -- 2E. Disable purely-decorative client FX LocalScripts (NEVER touches ClientUnitHandler, KaijuRaid, or MatchHud!)
+    task.spawn(function()
+        task.wait(1.5)
+        local fxScriptNames = {
+            SoulMovesFX = true, SoulPassiveFX = true, KaijuPassivesFX = true,
+            KaijuCorpsFX = true, BeastFX = true, BaraFX = true,
+            Kaiju10FX = true, MinatoPassivesFX = true, TitanSteamBudget = true, CidAtomic = true,
+        }
+        local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+        if ps then
+            for _, d in ipairs(ps:GetDescendants()) do
+                if d:IsA("LocalScript") and fxScriptNames[d.Name] then
+                    pcall(function() d.Disabled = true end)
+                end
+            end
+        end
+        local pg = LocalPlayer:FindFirstChild("PlayerGui")
+        local lgs = pg and pg:FindFirstChild("LocalGUIServices")
+        if lgs then
+            for _, d in ipairs(lgs:GetDescendants()) do
+                if d:IsA("LocalScript") and fxScriptNames[d.Name] then
+                    pcall(function() d.Disabled = true end)
+                end
+            end
+        end
+    end)
+end
+
+local function startGcPulseAndLowRam()
+    applyUltraFpsBoost()
+    if CONFIG.LowRamMode or CONFIG.FpsBoost then
+        task.spawn(function()
+            while alive do
+                for _, folderName in ipairs({ "Effects", "Debris", "Temp", "Visualize" }) do
+                    local f = Workspace:FindFirstChild(folderName)
+                    if f then
+                        for _, ch in ipairs(f:GetChildren()) do
+                            pcall(function() ch:Destroy() end)
+                        end
+                    end
+                end
+                task.wait(5)
             end
         end)
     end
@@ -898,7 +1125,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.6 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju v2.7 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -2116,6 +2343,35 @@ local function applySpeedAndChaos(wantSpeed, wantChaos)
         if not _tutorialSkipped then
             payload.SeenKaijuCityTutorial = true
             payload.ChaosEnemyCap = 250
+            if CONFIG.FpsBoost or CONFIG.LowRamMode then
+                -- Verified Anime Reborn built-in Performance + Zero-VFX settings (ReplicatedStorage.Libs.SettingsUI)
+                payload.LowGFX = true
+                payload.ReduceMapShadows = true
+                payload.ReduceMapLights = true
+                payload.ReduceMapEffects = true
+                payload.ShowDepthOfField = false
+                payload.CameraShake = false
+                payload.ReducedBloomntensity = true
+                payload.PerformantWindows = true
+                payload.DisableAnimatedGradients = true
+                payload.DisableInventoryAnimations = true
+                payload.UnitVFX = false
+                payload.ShowOthersVFX = false
+                payload.ShowEnemyDeathVFX = false
+                payload.StatusEffectVFX = false
+                payload.DamageIndicator = false
+                payload.ShowMobOverheads = false
+                payload.ShowUnitOverheads = false
+                payload.ShowUnitAuras = false
+                payload.ShowUnitCircles = false
+                payload.ShowBuffIndicators = false
+                payload.ShowPathArrows = false
+                payload.ShowOtherPlayers = false
+                payload.ShowOthersUnits = false
+                payload.ShowOthersCosmetics = false
+                payload.DisableOwnSummonEffects = true
+                payload.DisableOtherSummonEffects = true
+            end
             _tutorialSkipped = true
             dirty = true
         end
@@ -2144,6 +2400,9 @@ local function applySpeedAndChaos(wantSpeed, wantChaos)
             pcall(function()
                 local cs = require(ReplicatedStorage.Libs.ClientSettings)
                 if type(cs) == "table" then
+                    for k, v in pairs(payload) do
+                        cs[k] = v
+                    end
                     cs.AutoSkip = wantAutoSkip
                     cs.ChaosMode = wantChaos
                 end
@@ -2260,10 +2519,12 @@ end
 -- 10. MAIN MATCH CONTROLLER (KAIJU CITY NORMAL / NIGHTMARE)
 -- ============================================================================
 local function getEnemyPosXZ(enemy)
+    local hrp = enemy:FindFirstChild("HumanoidRootPart")
+    if hrp and hrp:IsA("BasePart") then return hrp.Position end
     local ok, pv = pcall(function() return enemy:GetPivot().Position end)
     if ok and pv then return pv end
-    local hrp = enemy:FindFirstChild("HumanoidRootPart") or enemy:FindFirstChildWhichIsA("BasePart", true)
-    if hrp then return hrp.Position end
+    local anyPart = enemy:FindFirstChildWhichIsA("BasePart", true)
+    if anyPart then return anyPart.Position end
     return nil
 end
 
@@ -2273,25 +2534,56 @@ local function distXZ(a, b)
     return math.sqrt(dx * dx + dz * dz)
 end
 
+-- Verified against StarterGui.LocalGUIServices.SideDock.AutoPlay.Engine L2589-2664:
+--   Workspace.NPC children are named by numeric EnemyID ("147"), with StringValue "DisplayName" & BoolValue "Alive";
+--   live 3D position is on Workspace.NPC_Client_Models[EnemyID].HumanoidRootPart (preserved by Ghost-Shell FPS Boost!).
 local function getBossProximity(centerPos)
     local npcs = Workspace:FindFirstChild("NPC")
     if not npcs then return 0, 0, math.huge, math.huge end
+    local clientModels = Workspace:FindFirstChild("NPC_Client_Models")
+    local reg = getRegistry()
+    local enemiesReg = reg and reg.Enemies
+
     local bossCnt = 0
     local no9Cnt = 0
     local nearestNo9 = math.huge
     local nearestBoss = math.huge
-    for _, enemy in ipairs(npcs:GetChildren()) do
-        local n = string.lower(enemy.Name)
-        local isNo9 = (string.find(n, "kaiju no. 9", 1, true) ~= nil) or (string.find(n, "kaiju no 9", 1, true) ~= nil)
-        local isHonju = (string.find(n, "honju", 1, true) ~= nil)
-        if isNo9 or isHonju then
-            bossCnt += 1
-            local pos = getEnemyPosXZ(enemy)
-            local d = pos and distXZ(pos, centerPos) or math.huge
-            if d < nearestBoss then nearestBoss = d end
-            if isNo9 then
-                no9Cnt += 1
-                if d < nearestNo9 then nearestNo9 = d end
+
+    for _, child in ipairs(npcs:GetChildren()) do
+        local aliveVal = child:FindFirstChild("Alive")
+        if not aliveVal or aliveVal.Value ~= false then
+            local dispVal = child:FindFirstChild("DisplayName")
+            local rawName = (dispVal and dispVal:IsA("StringValue") and dispVal.Value ~= "")
+                and dispVal.Value
+                or child.Name
+            local n = string.lower(tostring(rawName))
+
+            local isNo9 = (string.find(n, "kaiju no", 1, true) ~= nil)
+                or (string.find(n, "no. 9", 1, true) ~= nil)
+                or (string.find(n, "no 9", 1, true) ~= nil)
+            local isHonju = (string.find(n, "honju", 1, true) ~= nil)
+            local isRegBoss = false
+            if (not isNo9) and (not isHonju) and enemiesReg then
+                local eDef = enemiesReg[rawName]
+                local st = eDef and eDef.stats
+                if type(st) == "table" and (st.IsBoss == true or st.Class == "Boss") then
+                    isRegBoss = true
+                end
+            end
+
+            if isNo9 or isHonju or isRegBoss then
+                bossCnt += 1
+                local countsAsNo9 = isNo9 or (STATE.Wave >= 30 and isRegBoss)
+                if countsAsNo9 then
+                    no9Cnt += 1
+                end
+                local cModel = clientModels and clientModels:FindFirstChild(child.Name)
+                local pos = (cModel and getEnemyPosXZ(cModel)) or getEnemyPosXZ(child)
+                local d = pos and distXZ(pos, centerPos) or math.huge
+                if d < nearestBoss then nearestBoss = d end
+                if countsAsNo9 and d < nearestNo9 then
+                    nearestNo9 = d
+                end
             end
         end
     end
@@ -2311,7 +2603,7 @@ local function runMatchLoop()
     STATE.RunStartClock = os.clock()
     STATE.MatchEnded = false
     STATE.RunStartBeastInv = countInventoryItem("BeastCrystal")
-    logLine("Match detected — initializing Kaiju City Boss-Slayer v2.6...")
+    logLine("Match detected — initializing Kaiju City Ultra-FPS Boss-Slayer v2.7...")
 
     local events = ReplicatedStorage:WaitForChild("Events", 20)
     local kaijuFolder = ReplicatedStorage:WaitForChild("KaijuRaid", 20)
