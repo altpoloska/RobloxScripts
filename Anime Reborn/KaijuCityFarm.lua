@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Boss-Slayer v2.5
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Boss-Slayer v2.6
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -289,16 +289,18 @@ local STATE = {
     NotifiedNmCap  = false,
     NotifiedFullCap = false,
     LastStatus     = "Booting...",
-    ActiveCooldown = {},
-    BossWave30T0   = nil,
-    UVFirstFiredAt = nil,
-    SjwFiredW30    = false,
-    DeltaFiredW30  = false,
-    DioTSFiredW30  = false,
-    DioTSUntil     = 0,
-    JuliusFiredW30 = false,
-    ExtermFiredW30 = false,
-    GohunRelocated = false,
+    ActiveCooldown       = {},
+    BossWave30T0         = nil,
+    UVFirstFiredGTime    = nil,
+    UVActiveUntilGTime   = 0,
+    SjwFiredW30          = false,
+    DeltaFiredW30        = false,
+    DioTSFiredW30        = false,
+    DioTSUntilGTime      = 0,
+    JuliusFiredW30       = false,
+    ExtermFiredW30       = false,
+    GohunRelocated       = false,
+    RunStartBeastInv     = nil,
 }
 
 local function trackConn(c)
@@ -896,7 +898,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.5 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju v2.6 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -1161,7 +1163,7 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
                 description = string.format("**Beast Trials — Kaiju City** · %s · Wave %d/30", activeDiff, STATE.Wave),
                 color = color,
                 fields = fields,
-                footer = { text = "PoloskaHub · Kaiju City v2.5 (" .. CONFIG.Strategy .. ")" },
+                footer = { text = "PoloskaHub · Kaiju City v2.6 (" .. CONFIG.Strategy .. ")" },
                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             }
         }
@@ -1821,15 +1823,57 @@ local function setUnitPriority(model, priority)
     pcall(function() unitRemote:FireServer("Priority", { unit = model, priority = priority }) end)
 end
 
+local _cachedGameSched = nil
+local _schedLoading = false
+local function getGameTime()
+    if type(_cachedGameSched) == "table" and type(_cachedGameSched.getTime) == "function" then
+        local ok, t = pcall(_cachedGameSched.getTime)
+        if ok and tonumber(t) then return tonumber(t) end
+    elseif not _schedLoading and _cachedGameSched == nil then
+        _schedLoading = true
+        task.spawn(function()
+            local ok, mod = pcall(function()
+                local libs = ReplicatedStorage:FindFirstChild("Libs")
+                local gs = libs and libs:FindFirstChild("GameScheduler")
+                return gs and require(gs) or nil
+            end)
+            if ok and type(mod) == "table" then
+                _cachedGameSched = mod
+            else
+                _cachedGameSched = false
+            end
+            _schedLoading = false
+        end)
+    end
+    -- Fast zero-yield fallback: parse GameSchedulerClock attribute ("elapsed|serverTime|speed")
+    local raw = ReplicatedStorage:GetAttribute("GameSchedulerClock")
+    if type(raw) == "string" then
+        local el = tonumber(string.match(raw, "^([^|]+)"))
+        if el then return el end
+    end
+    return os.clock() * (tonumber(gsGet("GameSpeed", 1)) or 1)
+end
+
+local function hasSpecialAbilityUnlocked(model)
+    if not (model and model.Parent) then return false end
+    local cfg = model:FindFirstChild("configuration")
+    local sa = cfg and cfg:FindFirstChild("SpecialAbility")
+    if sa and sa:IsA("StringValue") then
+        return sa.Value ~= ""
+    end
+    return true
+end
+
 local function fireSpecialAbility(model, tagName)
     local unitRemote = getUnitRemote()
     if not (unitRemote and model and model.Parent) then return false end
+    if not hasSpecialAbilityUnlocked(model) then return false end
     local now = os.clock()
     if STATE.ActiveCooldown[model] and now < STATE.ActiveCooldown[model] then
         return false
     end
     pcall(function() unitRemote:FireServer("SpecialAbility", { unit = model }) end)
-    STATE.ActiveCooldown[model] = now + 4.0
+    STATE.ActiveCooldown[model] = now + 2.5
     logLine("Activated SpecialAbility: " .. tostring(tagName or model.Name))
     return true
 end
@@ -2054,13 +2098,57 @@ local function runMatchLoop()
     STATE.Phase = "Match"
     STATE.RunStartClock = os.clock()
     STATE.MatchEnded = false
-    logLine("Match detected — initializing Kaiju City Turbo Auto-Farm...")
+    STATE.RunStartBeastInv = countInventoryItem("BeastCrystal")
+    logLine("Match detected — initializing Kaiju City Boss-Slayer v2.6...")
 
     local events = ReplicatedStorage:WaitForChild("Events", 20)
     local kaijuFolder = ReplicatedStorage:WaitForChild("KaijuRaid", 20)
     local kaijuReq = kaijuFolder and kaijuFolder:WaitForChild("Request", 15)
     local kaijuEv = kaijuFolder and kaijuFolder:WaitForChild("Event", 15)
     local packets = getPackets()
+
+    -- Hook authoritative server confirmation of SpecialAbility casts (verified: ClientUnitHandler L958 & AutoPlay.Engine L3105)
+    -- Uses GameScheduler.getTime() so 2x speed durations (18.3s UV, 22.0s Dio TS) have ZERO gap!
+    local specialUseEv = events and events:FindFirstChild("SpecialAbilityUse")
+    if specialUseEv and specialUseEv:IsA("RemoteEvent") then
+        trackConn(specialUseEv.OnClientEvent:Connect(function(unitModel)
+            if typeof(unitModel) ~= "Instance" or not unitModel.Parent then return end
+            local cfg = unitModel:FindFirstChild("configuration")
+            local owner = cfg and cfg:FindFirstChild("Owner")
+            if owner and owner.Value ~= LocalPlayer.Name then return end
+            local saVal = cfg and cfg:FindFirstChild("SpecialAbility")
+            local saName = string.lower(tostring((saVal and saVal.Value) or ""))
+            local uName = string.lower(tostring(unitModel.Name or ""))
+            local gNow = getGameTime()
+
+            if string.find(saName, "unlimited void", 1, true) or string.find(uName, "gojo", 1, true) then
+                if STATE.Wave >= 30 then
+                    STATE.UVFirstFiredGTime = STATE.UVFirstFiredGTime or gNow
+                end
+                STATE.UVActiveUntilGTime = gNow + 18.3
+                logLine(string.format("Confirmed Unlimited Void (gTime=%.1f -> ends %.1f)", gNow, gNow + 18.3))
+            elseif string.find(saName, "time stop", 1, true) or string.find(uName, "dio", 1, true) then
+                if STATE.Wave >= 30 then
+                    STATE.DioTSFiredW30 = true
+                end
+                STATE.DioTSUntilGTime = gNow + 22.0
+                logLine(string.format("Confirmed Dio Heavens: Time Stop (20s! gTime=%.1f -> ends %.1f)", gNow, gNow + 22.0))
+            elseif string.find(saName, "monarch", 1, true) or string.find(uName, "jinwoo", 1, true) then
+                if STATE.Wave >= 30 then
+                    STATE.SjwFiredW30 = true
+                end
+                logLine("Confirmed Solo Woo Monarch Destruction (-10 shields on all 3 bosses!)")
+            elseif string.find(saName, "core breaker", 1, true) or string.find(uName, "gamma", 1, true) then
+                if STATE.Wave >= 30 then
+                    STATE.DeltaFiredW30 = true
+                end
+            elseif string.find(uName, "julius", 1, true) then
+                if STATE.Wave >= 30 then
+                    STATE.JuliusFiredW30 = true
+                end
+            end
+        end))
+    end
 
     -- Hook KaijuRaid state sync (verified against StarterGui.LocalGUIServices.KaijuRaid L5661-5687)
     -- data.nodes is an array of owned node IDs (rank >= 1), data.ranks is a map { [nodeId] = rank }
@@ -2125,6 +2213,7 @@ local function runMatchLoop()
         local rewardLines = {}
         local rareDrops = {}
 
+        local parsedCrystals = 0
         local function scanTable(tbl)
             if type(tbl) ~= "table" then return end
             for k, v in pairs(tbl) do
@@ -2139,8 +2228,7 @@ local function runMatchLoop()
                         STATE.TotalPacks += amt
                         table.insert(rewardLines, string.format("+%d Beast Pack", amt))
                     elseif k == "BeastCrystal" then
-                        STATE.TotalCrystals += amt
-                        recordLocalDailyCrystalDrop(getActiveDifficulty(), amt)
+                        parsedCrystals += amt
                         table.insert(rewardLines, string.format("+%d Beast Crystal", amt))
                     elseif k == "TraitCrystal" then
                         STATE.TotalTraitCrystals += amt
@@ -2175,6 +2263,29 @@ local function runMatchLoop()
         if won then
             STATE.SessionWins += 1
             STATE.TotalRunSec += dur
+        end
+
+        -- Reconcile true BeastCrystal drop against authoritative inventory delta (captures 2x Nightmare bonus!)
+        local invNow = countInventoryItem("BeastCrystal")
+        local invDelta = (STATE.RunStartBeastInv ~= nil and invNow ~= nil and invNow > STATE.RunStartBeastInv)
+            and (invNow - STATE.RunStartBeastInv) or 0
+        local trueCrystals = math.max(parsedCrystals, invDelta)
+        if trueCrystals > 0 then
+            STATE.TotalCrystals += trueCrystals
+            recordLocalDailyCrystalDrop(getActiveDifficulty(), trueCrystals)
+            if trueCrystals > parsedCrystals and parsedCrystals > 0 then
+                for idxR, line in ipairs(rewardLines) do
+                    if string.find(line, "Beast Crystal", 1, true) then
+                        rewardLines[idxR] = string.format("+%d Beast Crystal", trueCrystals)
+                        break
+                    end
+                end
+            elseif parsedCrystals == 0 then
+                table.insert(rewardLines, string.format("+%d Beast Crystal", trueCrystals))
+            end
+        end
+        if invNow ~= nil then
+            STATE.RunStartBeastInv = invNow
         end
 
         -- Check daily reroll milestones for Discord highlight
@@ -2302,14 +2413,17 @@ local function runMatchLoop()
         STATE.MatchEnded = false
         STATE.RunStartClock = os.clock()
         STATE.BossWave30T0 = nil
-        STATE.UVFirstFiredAt = nil
+        STATE.UVFirstFiredGTime = nil
+        STATE.UVActiveUntilGTime = 0
         STATE.SjwFiredW30 = false
         STATE.DeltaFiredW30 = false
         STATE.DioTSFiredW30 = false
-        STATE.DioTSUntil = 0
+        STATE.DioTSUntilGTime = 0
         STATE.JuliusFiredW30 = false
         STATE.ExtermFiredW30 = false
         STATE.GohunRelocated = false
+        local invSnap = countInventoryItem("BeastCrystal")
+        if invSnap ~= nil then STATE.RunStartBeastInv = invSnap end
         table.clear(STATE.ActiveCooldown)
         _lastChaosSent = nil
         _lastChaosRetry = 0
@@ -2654,17 +2768,23 @@ local function runMatchLoop()
                     end
                 end
 
-                -- Step G: Combat Upgrade Priority (Gohu -> SoloWoo -> Kaido -> Gohun -> rest)
+                -- Step G: Milestone-First Combat Upgrade Priority (100% unlocks ALL 4 Wave-30 Special Abilities even on low-Yen runs!)
+                --   1) Gohu [Instinct] -> MAX (112k, #1 DPS + boosts Commander Gojo +35%!)
+                --   2) Solo Woo [MONARCH] -> Upg 6 (only 33.4k -> 86% max DMG + unlocks Monarch Destruction!)
+                --   3) DioOH [Evo] -> MAX Upg 9 (95.5k -> unlocks 20s MAP-WIDE Heavens: Time Stop + Hybrid + DioScar!)
+                --   4) Kaido [Hybrid] -> MAX Upg 9 (81.1k -> unlocks 7-hit Flaming Wrath + Full AOE!)
+                --   5) Solo Woo [MONARCH] -> Upg 7..11 (83.9k -> finishes last +700 DMG with leftover W26-W30 Yen!)
                 local kaidoPrep = useSplit and (#kaidos > 0) and (w >= 8) and (getUnitUpgradeLevel(kaidos[1]) < 4)
                 local gohuLow = (#gohus > 0 and getUnitUpgradeLevel(gohus[1]) < 3)
                 if farmMaxed or kaidoPrep or gohuLow then
                     local upgradeOrder = {}
-                    if kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos }) end
-                    if gohuSlot   then table.insert(upgradeOrder, { slot = gohuSlot,   models = gohus }) end
+                    if kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos, cap = 4, reserve = true }) end
+                    if gohuSlot   then table.insert(upgradeOrder, { slot = gohuSlot,   models = gohus,  reserve = true }) end
+                    if sjwSlot    then table.insert(upgradeOrder, { slot = sjwSlot,    models = sjws,   cap = 6, reserve = true }) end
+                    if dioSlot    then table.insert(upgradeOrder, { slot = dioSlot,    models = dios,   reserve = true }) end
+                    if kaidoSlot and not kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos, reserve = true }) end
                     if sjwSlot    then table.insert(upgradeOrder, { slot = sjwSlot,    models = sjws }) end
-                    if kaidoSlot and not kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos }) end
                     if gojoSlot   then table.insert(upgradeOrder, { slot = gojoSlot,   models = gojos }) end
-                    if dioSlot    then table.insert(upgradeOrder, { slot = dioSlot,    models = dios }) end
                     if gohunSlot and ((not useKillbox and not useSplit) or STATE.GohunRelocated) then
                         table.insert(upgradeOrder, { slot = gohunSlot, models = gohuns })
                     end
@@ -2677,30 +2797,39 @@ local function runMatchLoop()
                     end
 
                     for _, item in ipairs(upgradeOrder) do
+                        local needsMore = false
                         for _, m in ipairs(item.models) do
-                            local cost = getUnitNextUpgradeCost(m, item.slot)
-                            if cost then
-                                if yen >= cost then
-                                    if upgradeUnitOnce(m) then
-                                        yen = getMoney()
+                            local lvl = getUnitUpgradeLevel(m)
+                            if (not item.cap) or lvl < item.cap then
+                                local cost = getUnitNextUpgradeCost(m, item.slot)
+                                if cost then
+                                    needsMore = true
+                                    if yen >= cost then
+                                        if upgradeUnitOnce(m) then
+                                            yen = getMoney()
+                                            local newLvl = getUnitUpgradeLevel(m)
+                                            if (item.cap and newLvl >= item.cap) or getUnitNextUpgradeCost(m, item.slot) == nil then
+                                                needsMore = false
+                                            end
+                                        end
                                     end
+                                    break
                                 end
-                                break
                             end
                         end
-                        if (item.slot == gohuSlot or kaidoPrep) and #item.models > 0 and getUnitNextUpgradeCost(item.models[1], item.slot) ~= nil then
+                        if item.reserve and needsMore then
                             break
                         end
                     end
                 end
             end
 
-            -- 7. PROXIMITY-TRIGGERED WAVE-30 BOSS-SLAYER ABILITY ENGINE (ZERO WASTED CDS!)
-            --    - Monarch Destruction (300s global CD, 10 hits): SAVED 100% for Wave 30 -> strips 10/30 shields off ALL 3 bosses!
-            --    - Flaming Wrath (100s local CD, 7 hits + Burn): only fires when a boss is actually in Kaido's range (<= 34 studs)!
-            --    - Unlimited Void (10s CD, 3.3s windup + 15s stun + 3x DMG + 10x Range Hollow Purple): waits until Kaiju No. 9
-            --      reaches the Merged-Trunk Killbox (<= 32 studs) so ALL 5 units shoot the frozen boss, then RE-CASTS automatically
-            --      every time GojoVoidTime clears until all 3 Kaiju No. 9 are dead!
+            -- 7. ZERO-GAP GAME-SCHEDULER WAVE-30 BOSS-SLAYER ABILITY ENGINE (EXACT AT 2x SPEED!)
+            --    - Uses ReplicatedStorage.Libs.GameScheduler.getTime() + server Events.SpecialAbilityUse confirmation!
+            --    - Monarch Destruction (300s global CD, 10 hits): SAVED 100% for Wave 30 -> -10 shields off ALL 3 bosses!
+            --    - Flaming Wrath (100s local CD, 7 hits + Burn): only fires when boss is <= 34 studs from Kaido!
+            --    - Unlimited Void (18.3 game-sec = 9.15s real @ 2x) -> ZERO-GAP chain -> Dio Heavens: Time Stop
+            --      (22.0 game-sec = 11.0s real @ 2x) -> ZERO-GAP chain -> Unlimited Void RE-CAST!
             if CONFIG.AutoAbilities then
                 local bossCnt, no9Cnt, nearestNo9Dist, nearestBossDist = getBossProximity(KILLBOX_CENTER)
 
@@ -2718,9 +2847,10 @@ local function runMatchLoop()
                     end
                 end
 
-                -- Wave 30: Wait until Kaiju No. 9 enters the Merged-Trunk Killbox -> full synchronized burst + UV re-cast loop!
+                -- Wave 30: Wait until Kaiju No. 9 enters the Merged-Trunk Killbox -> zero-gap UV <-> Dio 20s TS lock!
                 if w >= 30 and (no9Cnt > 0 or bossCnt > 0) then
                     local now = os.clock()
+                    local gNow = getGameTime()
                     if not STATE.BossWave30T0 then
                         STATE.BossWave30T0 = now
                         logLine("Wave 30 Kaiju No. 9 spawned — holding burst until boss enters Merged-Trunk Killbox...")
@@ -2728,69 +2858,73 @@ local function runMatchLoop()
                     local dt30 = now - STATE.BossWave30T0
                     local bossDist = math.min(nearestNo9Dist, nearestBossDist)
                     local hasValidBossPos = (bossDist < 1e9)
-                    local enteredKillbox = (bossDist <= 32) or ((not hasValidBossPos) and dt30 >= 30.0)
+                    local enteredKillbox = (bossDist <= 32) or ((not hasValidBossPos) and dt30 >= 25.0)
+                    local bossInTeamRange = (bossDist <= 38) or ((not hasValidBossPos) and dt30 >= 30.0)
 
-                    -- 1) Monarch Destruction (10 global hits -> strips 10/30 shields off ALL 3 bosses BEFORE UV windup finishes!)
+                    -- 1) Monarch Destruction (10 global hits -> -10 shields off ALL 3 bosses! Retries cleanly until SpecialAbilityUse confirms!)
                     if enteredKillbox and not STATE.SjwFiredW30 and #sjws > 0 then
                         if fireSpecialAbility(sjws[1], "Monarch Destruction (W30 - 10 shields off all 3!)") then
-                            STATE.SjwFiredW30 = true
-                            STATE.ActiveCooldown[sjws[1]] = now + 20.0
+                            STATE.ActiveCooldown[sjws[1]] = now + 3.0
                         end
                     end
 
                     -- 2) Delta Force Core Breaker (15% Max HP global nuke, if equipped)
                     if enteredKillbox and not STATE.DeltaFiredW30 and #deltas > 0 then
                         if fireSpecialAbility(deltas[1], "Delta Force Core Breaker (W30)") then
-                            STATE.DeltaFiredW30 = true
-                            STATE.ActiveCooldown[deltas[1]] = now + 15.0
+                            STATE.ActiveCooldown[deltas[1]] = now + 3.0
                         end
                     end
 
                     -- 3) Flaming Wrath (7 local hits + Burning — ONLY when a boss is physically inside Kaido's range!)
                     if #kaidos > 0 and getNearestBossToUnit(kaidos[1]) <= 34 then
                         if fireSpecialAbility(kaidos[1], "Flaming Wrath (W30 - 7 shields + Burn)") then
-                            STATE.ActiveCooldown[kaidos[1]] = now + 12.0
+                            STATE.ActiveCooldown[kaidos[1]] = now + 4.0
                         end
                     end
 
-                    -- 4) Unlimited Void: fires ONLY when a Kaiju No. 9 is inside the Killbox (<= 32 studs) and Dio TS is NOT active,
-                    --    then RE-CASTS for Lane 2 and Lane 1 the instant each enters <= 32 studs (zero overlap with Dio 20s TS!)
-                    if #gojos > 0 and gojos[1]:GetAttribute("GojoVoidTime") == nil and now >= (STATE.DioTSUntil or 0) then
-                        if enteredKillbox then
-                            local tag = STATE.UVFirstFiredAt and "Unlimited Void RE-CAST (W30)" or "Unlimited Void (W30 Killbox)"
-                            if fireSpecialAbility(gojos[1], tag) then
-                                if not STATE.UVFirstFiredAt then
-                                    STATE.UVFirstFiredAt = now
-                                end
-                                STATE.ActiveCooldown[gojos[1]] = now + 4.5
+                    local gojoUVActive = (#gojos > 0) and ((gojos[1]:GetAttribute("GojoVoidTime") ~= nil) or (gNow < (STATE.UVActiveUntilGTime or 0)))
+                    local dioTSActive = (gNow < (STATE.DioTSUntilGTime or 0))
+
+                    -- 4) Unlimited Void: fires when boss enters <= 32 studs and neither UV nor Dio 20s TS is active!
+                    --    (Short 2.2s retry window so UV re-casts the instant Dio TS ends!)
+                    if #gojos > 0 and (not gojoUVActive) and (not dioTSActive) and enteredKillbox then
+                        local tag = STATE.UVFirstFiredGTime and "Unlimited Void RE-CAST (W30)" or "Unlimited Void (W30 Killbox)"
+                        if fireSpecialAbility(gojos[1], tag) then
+                            STATE.ActiveCooldown[gojos[1]] = now + 2.2
+                            -- Fallback timestamp in case SpecialAbilityUse event didn't exist on server
+                            if not specialUseEv then
+                                STATE.UVFirstFiredGTime = STATE.UVFirstFiredGTime or gNow
+                                STATE.UVActiveUntilGTime = gNow + 18.3
                             end
                         end
                     end
 
-                    -- 5) Follow-up chain anchored to UVFirstFiredAt (3.3s windup + 15s UV = 18.3s), ONLY when UV is down
-                    --    AND a Kaiju No. 9 is actually inside team kill range (<= 38 studs) so Dio 20s TS is NEVER wasted!
-                    local uvDown = (#gojos == 0) or (gojos[1]:GetAttribute("GojoVoidTime") == nil)
-                    local sinceUV = STATE.UVFirstFiredAt and (now - STATE.UVFirstFiredAt) or 0
-                    local bossInTeamRange = (bossDist <= 38) or ((not hasValidBossPos) and dt30 >= 48.0)
+                    -- 5) ZERO-GAP Dio Heavens: Time Stop (20s MAP-WIDE freeze!):
+                    --    Fires the EXACT game-second UV #1 ends (gNow >= UVActiveUntilGTime and GojoVoidTime == nil)
+                    --    while a boss is in team range (<= 38 studs) — NO 18.7-second 2x-speed timer bug!
+                    local uvFinishedAtLeastOnce = (STATE.UVFirstFiredGTime ~= nil) and (not gojoUVActive)
 
-                    if STATE.Class == "Exterminator" and not STATE.ExtermUsed and not STATE.ExtermFiredW30 and sinceUV >= 18.5 and uvDown and bossInTeamRange then
+                    if STATE.Class == "Exterminator" and not STATE.ExtermUsed and not STATE.ExtermFiredW30 and uvFinishedAtLeastOnce and bossInTeamRange then
                         STATE.ExtermFiredW30 = true
                         pcall(function() kaijuReq:InvokeServer("Exterminate") end)
                         logLine("Triggered EXTERMINATOR cooldown reset + -25% SPA!")
                     end
 
-                    if not STATE.DioTSFiredW30 and sinceUV >= 18.5 and uvDown and bossInTeamRange then
-                        if #dios > 0 and fireSpecialAbility(dios[1], "Heaven's Time Stop (W30 chain - 20s global!)") then
-                            STATE.DioTSFiredW30 = true
-                            STATE.DioTSUntil = now + 22.0
-                            STATE.ActiveCooldown[dios[1]] = now + 22.0
+                    if not STATE.DioTSFiredW30 and uvFinishedAtLeastOnce and (not dioTSActive) and bossInTeamRange then
+                        if #dios > 0 and fireSpecialAbility(dios[1], "Heaven's Time Stop (W30 ZERO-GAP 20s!)") then
+                            STATE.ActiveCooldown[dios[1]] = now + 2.5
+                            if not specialUseEv then
+                                STATE.DioTSFiredW30 = true
+                                STATE.DioTSUntilGTime = gNow + 22.0
+                            end
                         end
                     end
 
-                    local juliusAfter = (#dios > 0) and 38.5 or 18.5
-                    if not STATE.JuliusFiredW30 and sinceUV >= juliusAfter and uvDown and bossInTeamRange then
+                    local juliusReady = uvFinishedAtLeastOnce and (not dioTSActive) and ((#dios == 0) or STATE.DioTSFiredW30)
+                    if not STATE.JuliusFiredW30 and juliusReady and bossInTeamRange then
                         if #juliuss > 0 and fireSpecialAbility(juliuss[1], "Julius Time Control (W30 chain)") then
-                            STATE.JuliusFiredW30 = true
+                            STATE.ActiveCooldown[juliuss[1]] = now + 3.0
+                            if not specialUseEv then STATE.JuliusFiredW30 = true end
                         end
                     end
                 end
