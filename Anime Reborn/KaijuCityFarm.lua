@@ -1544,6 +1544,11 @@ local function sendRunWebhook(won, durationSec, earned, unitEquipLines, rareDrop
 
     local fields = {
         {
+            name = "Player",
+            value = buildPlayerText(),
+            inline = false,
+        },
+        {
             name = "Balances",
             value = (#balLines > 0) and table.concat(balLines, "\n") or "Unavailable",
             inline = false,
@@ -1568,11 +1573,6 @@ local function sendRunWebhook(won, durationSec, earned, unitEquipLines, rareDrop
                 macroLabel,
                 STATE.SessionWins, losses, wr
             ),
-            inline = false,
-        },
-        {
-            name = "Player",
-            value = buildPlayerText(),
             inline = false,
         },
         {
