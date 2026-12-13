@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Turbo Spawn-Camp + Daily Rerolls v2.0
+    Anime Reborn — Kaiju City (Beast Trials) Turbo Spawn-Camp + Daily Rerolls v2.1
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -124,7 +124,7 @@ local CONFIG = {
     CommanderTarget     = readStrOpt({ "commanderTarget", "CommanderTarget" }, "Gojo"),
     AutoChaos           = readBoolOpt({ "autoChaos", "AutoChaos", "chaosMode", "ChaosMode" }, true),
     ChaosStartWave      = readNumOpt({ "chaosStartWave", "ChaosStartWave" }, isSpawnCampDefault and 2 or 3),
-    ChaosStopWave       = readNumOpt({ "chaosStopWave", "ChaosStopWave" }, isSpawnCampDefault and 31 or 29),
+    ChaosStopWave       = readNumOpt({ "chaosStopWave", "ChaosStopWave" }, 30),
     SkipSlowers         = readBoolOpt({ "skipSlowers", "SkipSlowers" }, isSpawnCampDefault),
     SkipGoldenMushroom  = readBoolOpt({ "skipGoldenMushroom", "SkipGoldenMushroom" }, isSpawnCampDefault),
     AutoSkip            = readBoolOpt({ "autoSkip", "AutoSkip" }, true),
@@ -257,11 +257,12 @@ local STATE = {
     SessionRuns    = 0,
     SessionWins    = 0,
     TotalRunSec    = 0,
-    TotalCores     = 0,
-    TotalPacks     = 0,
-    TotalCrystals  = 0,
-    TotalKafkas    = 0,
-    TotalNo9Cores  = 0,
+    TotalCores        = 0,
+    TotalPacks        = 0,
+    TotalCrystals     = 0,
+    TotalTraitCrystals = 0,
+    TotalKafkas       = 0,
+    TotalNo9Cores     = 0,
     DailyLocalDay  = -1,
     DailyLocalGot  = { Nightmare = 0, Normal = 0 },
     NotifiedNmCap  = false,
@@ -847,7 +848,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju Turbo v2.0 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju Turbo v2.1 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -970,6 +971,38 @@ local function httpPostJson(url, bodyTable)
     return okReq
 end
 
+local function getPlayerLevel()
+    local prof = getLocalProfile()
+    if prof then
+        local okL, lvl = pcall(function() return prof:GetField("Level") end)
+        if okL and tonumber(lvl) then
+            return math.floor(tonumber(lvl))
+        end
+    end
+    local okLS, lsLvl = pcall(function()
+        local ls = LocalPlayer:FindFirstChild("leaderstats")
+        local v = ls and ls:FindFirstChild("Level")
+        return v and tonumber(v.Value)
+    end)
+    if okLS and lsLvl then return math.floor(lsLvl) end
+    local attr = tonumber(LocalPlayer:GetAttribute("Level"))
+    if attr then return math.floor(attr) end
+    return nil
+end
+
+local function getOwnedRerolls()
+    local beastCry, traitCry = nil, nil
+    local prof = getLocalProfile()
+    if prof then
+        local okI, inv = pcall(function() return prof:GetField("Inventory") end)
+        if okI and type(inv) == "table" and type(inv.Items) == "table" then
+            beastCry = math.floor(tonumber(inv.Items.BeastCrystal) or 0)
+            traitCry = math.floor(tonumber(inv.Items.TraitCrystal) or 0)
+        end
+    end
+    return beastCry, traitCry
+end
+
 local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
     if CONFIG.WebhookUrl == "" then return end
     if won and not CONFIG.WebhookOnVictory then return end
@@ -983,21 +1016,41 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
         or string.format("%s — Kaiju City (%s)", won and "VICTORY" or "DEFEAT", activeDiff)
 
     local playerLabel = CONFIG.HidePlayer and ("||" .. LocalPlayer.Name .. "||") or LocalPlayer.Name
+    local playerLvl = getPlayerLevel()
+    local levelLabel = playerLvl and string.format("`Lvl %d`", playerLvl) or "`N/A`"
+    local ownedBeast, ownedTrait = getOwnedRerolls()
+    local invLine = (ownedBeast ~= nil)
+        and string.format("\nIn Inventory: `%d Beast Rerolls` | `%d Trait Rerolls`", ownedBeast, ownedTrait or 0)
+        or ""
+
     local wr = STATE.SessionRuns > 0 and math.floor((STATE.SessionWins / STATE.SessionRuns) * 100 + 0.5) or 0
     local daily = getDailyCrystalStatus()
     local fields = {
+        {
+            name = "Player",
+            value = playerLabel,
+            inline = true,
+        },
+        {
+            name = "Level",
+            value = levelLabel,
+            inline = true,
+        },
         {
             name = "Rewards",
             value = (#rewardSummary > 0) and table.concat(rewardSummary, "\n") or "None parsed",
             inline = false,
         },
         {
-            name = "Daily Beast Trait Rerolls (00:00 UTC)",
+            name = "Rerolls Farmed",
             value = string.format(
-                "Nightmare: `%d/%d` %s | Normal: `%d/%d` %s\nTotal Today: **`%d/%d`** · Reset in `%s`",
-                daily.nmGot, daily.nmCap, daily.nmDone and "(DONE)" or "",
-                daily.nrGot, daily.nrCap, daily.nrDone and "(DONE)" or "",
-                daily.totalGot, daily.totalCap, daily.resetText
+                "Session Farmed: **`+%d Beast Rerolls`**%s\nDaily Today (00:00 UTC): NM `%d/%d`%s | NR `%d/%d`%s (**`%d/%d`** · Reset `%s`)%s",
+                STATE.TotalCrystals,
+                (STATE.TotalTraitCrystals > 0) and string.format(" | `+%d Trait Rerolls`", STATE.TotalTraitCrystals) or "",
+                daily.nmGot, daily.nmCap, daily.nmDone and " DONE" or "",
+                daily.nrGot, daily.nrCap, daily.nrDone and " DONE" or "",
+                daily.totalGot, daily.totalCap, daily.resetText,
+                invLine
             ),
             inline = false,
         },
@@ -1014,15 +1067,10 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
         {
             name = "Session Totals",
             value = string.format(
-                "Kaiju Cores: `+%d` | Beast Packs: `+%d` | Beast Crystals: `+%d`\nKafka Drops: `+%d` | No.9 Cores: `+%d`",
+                "Kaiju Cores: `+%d` | Beast Packs: `+%d` | Beast Rerolls: `+%d`\nKafka Drops: `+%d` | No.9 Cores: `+%d`",
                 STATE.TotalCores, STATE.TotalPacks, STATE.TotalCrystals, STATE.TotalKafkas, STATE.TotalNo9Cores
             ),
             inline = false,
-        },
-        {
-            name = "Player",
-            value = playerLabel,
-            inline = true,
         },
     }
 
@@ -1047,7 +1095,7 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
                 description = string.format("**Beast Trials — Kaiju City** · %s · Wave %d/30", activeDiff, STATE.Wave),
                 color = color,
                 fields = fields,
-                footer = { text = "PoloskaHub · Kaiju City Turbo v2.0 (" .. CONFIG.Strategy .. ")" },
+                footer = { text = "PoloskaHub · Kaiju City Turbo v2.1 (" .. CONFIG.Strategy .. ")" },
                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             }
         }
@@ -1722,10 +1770,11 @@ local function fireSpecialAbility(model, tagName)
 end
 
 -- Speed, AutoSkip & Chaos controller (verified via ChaosToggle, SpeedToggle & ExclusiveSettings)
+-- Note: ChaosMode forces 1x speed, so on Wave 30 we explicitly turn Chaos OFF and guarantee 2x Speed!
 local _lastChaosSent = nil
 local _lastChaosRetry = 0
 local _lastAutoSkipSent = nil
-local _lastSpeedSent = nil
+local _lastSpeedRetry = 0
 local _tutorialSkipped = false
 
 local function applySpeedAndChaos(wantSpeed, wantChaos)
@@ -1755,16 +1804,16 @@ local function applySpeedAndChaos(wantSpeed, wantChaos)
             dirty = true
         end
 
-        local needChaosRetry = wantChaos and (not liveChaos) and ((now - _lastChaosRetry) >= 3.0)
-        if _lastChaosSent ~= wantChaos or needChaosRetry then
+        local chaosMismatch = (wantChaos ~= liveChaos) and ((now - _lastChaosRetry) >= 2.0)
+        if _lastChaosSent ~= wantChaos or chaosMismatch then
             payload.ChaosMode = wantChaos
             if wantChaos then
                 payload.AutoSpeed2x = false
                 payload.AutoSkip = false
                 _lastAutoSkipSent = false
-                _lastChaosRetry = now
             end
             _lastChaosSent = wantChaos
+            _lastChaosRetry = now
             dirty = true
         end
 
@@ -1780,14 +1829,15 @@ local function applySpeedAndChaos(wantSpeed, wantChaos)
         end
     end
 
-    if (not wantChaos) and speedReq and speedReq:IsA("RemoteEvent") then
+    -- When Chaos is OFF (Wave 1 & Wave 30!), actively ensure GameSpeed == wantSpeed (2x)
+    if (not wantChaos) and (not liveChaos) and speedReq and speedReq:IsA("RemoteEvent") then
         local curSpeed = tonumber(gsGet("GameSpeed", 1)) or 1
-        if curSpeed ~= wantSpeed and _lastSpeedSent ~= wantSpeed then
+        if curSpeed ~= wantSpeed and (now - _lastSpeedRetry) >= 1.2 then
             pcall(function() speedReq:FireServer(wantSpeed) end)
-            _lastSpeedSent = wantSpeed
+            _lastSpeedRetry = now
         end
     elseif wantChaos then
-        _lastSpeedSent = nil
+        _lastSpeedRetry = 0
     end
 end
 
@@ -1979,6 +2029,7 @@ local function runMatchLoop()
                         recordLocalDailyCrystalDrop(getActiveDifficulty(), amt)
                         table.insert(rewardLines, string.format("+%d Beast Crystal", amt))
                     elseif k == "TraitCrystal" then
+                        STATE.TotalTraitCrystals += amt
                         table.insert(rewardLines, string.format("+%d Trait Crystal", amt))
                     elseif k == "KaijuNo9Core" then
                         STATE.TotalNo9Cores += amt
@@ -2135,7 +2186,7 @@ local function runMatchLoop()
         _lastChaosSent = nil
         _lastChaosRetry = 0
         _lastAutoSkipSent = nil
-        _lastSpeedSent = nil
+        _lastSpeedRetry = 0
         if kaijuEv then pcall(function() kaijuEv:FireServer("Hello") end) end
     end
 
