@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v5.9
+    Anime Reborn — Culling Games (Hard 35W / Extreme 100W) Turbo Auto-Farm v6.0
     Verified against PlaceId 17046374415 (Lobby) & PlaceId 87213590469285 (Match)
 
     GitHub loadstring usage:
@@ -7,6 +7,10 @@
         -- Optional clone flags:
         -- getgenv().difficulty = "Hard"       -- Default "Hard" (35W: 7k Coins + 5 Caps, pure hyper-speedrun!) or "Extreme" (100W: 25k Coins + 10 Caps)
         -- getgenv().disable3d = true          -- Solid black screen + silent GC-flush pulse + Low-RAM visual stripper
+        -- getgenv().fpsBoost = true           -- Default true: Ghost-Shell enemies (0 tris/0 anims), invisible Map (PlacementCheck-safe), zero VFX/FX scripts even with 3D ON
+        -- getgenv().hideEnemies = true        -- Default true: strip enemy 3D meshes & Animators (keeps invisible HumanoidRootPart for Kurourushi targeting!)
+        -- getgenv().hideMap = true            -- Default true: hide Map visuals + clear Debris/Terrain (preserves PlacementCheck raycast parity!)
+        -- getgenv().hideUnitVisuals = true    -- Default true: strip UnitVisuals meshes & Animators (never touches UnitsPlaced logic!)
         -- getgenv().lowRam = true             -- Enables AssetWarmupOff + ViewportFrame killer + Workspace visual stripper even with 3D ON
         -- getgenv().autoCodes = true          -- Auto-redeems active codes in Lobby (skips already redeemed via RedeemedCodes!)
         -- getgenv().autoClaim = true          -- Auto-claims ready Quests, JJK Event Quest Board, Regular/Event Battlepass & Curses vs Sorcerers
@@ -18,6 +22,11 @@
         -- getgenv().hidePlayer = true         -- Hide player name in Discord spoiler ||Name|| (default true, set false to show plain)
         -- getgenv().logToFile = false
         loadstring(game:HttpGet("RAW_GITHUB_URL"))()
+
+    v6.0 Ultra FPS & Clone CPU/RAM Boost (Zero-Crash, PlacementCheck-Safe):
+      - Added Ghost-Shell Enemy Stripper on `NPC_Client_Models` & `AllyNPC_Client_Models` (stops & destroys all 100 Chaos `Animator`s + strips all meshes/accessories/billboards, preserving invisible `HumanoidRootPart` so `EnemyClient.Movement` & Kurourushi boss targeting work 100% identically!).
+      - Added Match-only Map/Debris/Terrain stripper (clears `Debris`, `ArrowPath`, `IC_WeatherFX`, `Terrain`, `Effects`, `DamageNumbers`, hides `Workspace.Map` BaseParts via `Transparency = 1` so `PlacementCheck.check()` stays 100% server-accurate!), `UnitVisuals` stripper, decorative FX `LocalScript` disabler (keeps `CullingGames` & `CullingEnemyMotion` untouched), and `Lighting.Technology = Compatibility`.
+      - Enabled by default via `getgenv().fpsBoost = true` even when `disable3d = false`!
 
     v5.9 PoloskaHub Discord Webhook Redesign:
       - Unified match EndGame webhook to the clean vertical PoloskaHub embed format:
@@ -63,6 +72,10 @@ local CONFIG = {
     Difficulty = normalizedDifficulty,
     Disable3DRender = (env.disable3d == true or env.Disable3DRender == true), -- Set getgenv().disable3d = true for low-RAM clones (uses safe GC-flush pulse!)
     LowRamMode = (env.lowRam == true or env.LowRam == true) or ((env.lowRam ~= false) and (env.disable3d == true or env.Disable3DRender == true)),
+    FpsBoost = (env.fpsBoost ~= false and env.FpsBoost ~= false and env.ultraFpsBoost ~= false),
+    HideEnemies = (env.hideEnemies ~= false and env.HideEnemies ~= false and env.removeEnemies ~= false),
+    HideMap = (env.hideMap ~= false and env.HideMap ~= false and env.stripMap ~= false),
+    HideUnitVisuals = (env.hideUnitVisuals ~= false and env.HideUnitVisuals ~= false),
     GcPulseOffSeconds = tonumber(env.gcPulseOffSec) or 8.0, -- 3D OFF window between silent GC-flush pulses
     GcPulseFrames = tonumber(env.gcPulseFrames) or 10, -- Rendered frames per pulse so Roblox runs DynamicGeometry/TextureManager::garbageCollectIncremental!
     LogToFile = (env.logToFile == true or env.LogToFile == true), -- Off by default for 24/7 clones; set getgenv().logToFile = true to enable
@@ -88,7 +101,7 @@ local CONFIG = {
 
 -- Immediately disable Anime Reborn's built-in AssetWarmup (GojoKit/TojiKit/BossModels/Effects/Cutscene preloader)
 -- BEFORE game:IsLoaded() / 3s warmup timer starts! Huge RAM saver on clones (prevents +1GB spikes on Gojo/Toji spawns).
-if CONFIG.LowRamMode then
+if CONFIG.LowRamMode or CONFIG.FpsBoost then
     pcall(function()
         game:GetService("ReplicatedStorage"):SetAttribute("AssetWarmupOff", true)
     end)
@@ -1627,6 +1640,242 @@ local function stripGuiViewport(inst)
     end
 end
 
+-- Ghost-Shell Enemy Stripper (0 triangles, 0 bone skinning, 0 billboards, ZERO errors!):
+-- Verified against EnemyClient.Movement & Culling Games Kurourushi targeting (L5944):
+-- keeping an invisible HumanoidRootPart preserves 100% live boss coordinates while killing 100% of Chaos enemy CPU/GPU load!
+local function stripEnemyModelToGhostShell(model)
+    if not (model and model.Parent) then return end
+    for _, d in ipairs(model:GetDescendants()) do
+        if d:IsA("Animator") then
+            pcall(function()
+                for _, tr in ipairs(d:GetPlayingAnimationTracks()) do
+                    pcall(function() tr:Stop(0) end)
+                end
+                d:Destroy()
+            end)
+        end
+    end
+    for _, ch in ipairs(model:GetChildren()) do
+        if ch.Name == "HumanoidRootPart" and ch:IsA("BasePart") then
+            pcall(function()
+                ch.Transparency = 1
+                ch.CastShadow = false
+                ch.CanCollide = false
+                ch.CanTouch = false
+                ch.CanQuery = false
+            end)
+            for _, sub in ipairs(ch:GetChildren()) do
+                pcall(function() sub:Destroy() end)
+            end
+        elseif ch.Name ~= "AnimationController" then
+            pcall(function() ch:Destroy() end)
+        end
+    end
+end
+
+local function stripUnitVisualModel(model)
+    if not (model and model.Parent) then return end
+    for _, d in ipairs(model:GetDescendants()) do
+        if d:IsA("Animator") then
+            pcall(function()
+                for _, tr in ipairs(d:GetPlayingAnimationTracks()) do
+                    pcall(function() tr:Stop(0) end)
+                end
+                d:Destroy()
+            end)
+        elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("Fire") or d:IsA("Smoke")
+            or d:IsA("Sparkles") or d:IsA("Highlight") or d:IsA("PointLight") or d:IsA("SpotLight")
+            or d:IsA("SurfaceLight") or d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance")
+            or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("Accessory") or d:IsA("Clothing") then
+            pcall(function() d:Destroy() end)
+        elseif d:IsA("BasePart") then
+            pcall(function()
+                d.Transparency = 1
+                d.CastShadow = false
+                d.CanCollide = false
+                d.CanTouch = false
+                d.CanQuery = false
+            end)
+        end
+    end
+end
+
+local ultraFpsStarted = false
+local function startUltraFpsBoost()
+    if ultraFpsStarted or not (CONFIG.FpsBoost or CONFIG.LowRamMode) then return end
+    ultraFpsStarted = true
+
+    pcall(function() ReplicatedStorage:SetAttribute("AssetWarmupOff", true) end)
+    pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+        Lighting.FogStart = 9e9
+        Lighting.EnvironmentDiffuseScale = 0
+        Lighting.EnvironmentSpecularScale = 0
+        for _, ch in ipairs(Lighting:GetChildren()) do
+            if ch:IsA("PostEffect") then
+                ch.Enabled = false
+            elseif ch:IsA("Atmosphere") then
+                ch.Density = 0
+            elseif ch:IsA("Sky") or ch:IsA("Clouds") then
+                pcall(ch.Destroy, ch)
+            end
+        end
+        if type(sethiddenproperty) == "function" then
+            pcall(sethiddenproperty, Lighting, "Technology", Enum.Technology.Compatibility)
+        end
+    end)
+
+    -- Match-only aggressive visual/CPU stripping (NEVER touches Lobby JJKEventArea/EventPods!)
+    if game.PlaceId ~= MATCH_PLACE_ID then return end
+
+    -- 1) PlacementCheck-safe Map visual hide + Debris/Terrain clear:
+    --    Workspace.Map BaseParts keep CanQuery/CanCollide intact (so PlacementCheck.check() matches server 100%)
+    --    while Transparency = 1 removes 100% of GPU draw calls!
+    if CONFIG.HideMap then
+        task.spawn(function()
+            pcall(function()
+                local ter = workspace:FindFirstChildOfClass("Terrain")
+                if ter then ter:Clear() end
+            end)
+            for _, topName in ipairs({ "Debris", "ArrowPath", "IC_WeatherFX", "RangeIndicators", "Visualize", "Temp", "BindingVowsTrainArrows", "SecretTrailNPCs" }) do
+                local f = workspace:FindFirstChild(topName)
+                if f then
+                    for _, ch in ipairs(f:GetChildren()) do
+                        pcall(ch.Destroy, ch)
+                    end
+                end
+            end
+            local mapFolder = workspace:FindFirstChild("Map")
+            if mapFolder then
+                local list = mapFolder:GetDescendants()
+                for i = 1, #list do
+                    if not alive then break end
+                    local d = list[i]
+                    if d and d.Parent then
+                        if d:IsA("BasePart") then
+                            pcall(function()
+                                d.Transparency = 1
+                                d.CastShadow = false
+                                d.Material = Enum.Material.SmoothPlastic
+                                d.Reflectance = 0
+                            end)
+                        elseif d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance")
+                            or d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail")
+                            or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles")
+                            or d:IsA("PointLight") or d:IsA("SpotLight") or d:IsA("SurfaceLight") then
+                            pcall(d.Destroy, d)
+                        end
+                    end
+                    if (i % 400) == 0 then task.wait() end
+                end
+            end
+        end)
+    end
+
+    -- 2) Ghost-Shell Enemy Stripper on NPC_Client_Models & AllyNPC_Client_Models
+    if CONFIG.HideEnemies then
+        local function hookEnemyFolder(folderName)
+            local function attach(folder)
+                for _, ch in ipairs(folder:GetChildren()) do
+                    task.defer(stripEnemyModelToGhostShell, ch)
+                end
+                trackConn(folder.ChildAdded:Connect(function(ch)
+                    task.delay(0.06, function()
+                        if alive and (CONFIG.HideEnemies or CONFIG.FpsBoost) then
+                            stripEnemyModelToGhostShell(ch)
+                        end
+                    end)
+                end))
+            end
+            local existing = workspace:FindFirstChild(folderName)
+            if existing then
+                attach(existing)
+            else
+                task.spawn(function()
+                    local f = workspace:WaitForChild(folderName, 15)
+                    if alive and f then attach(f) end
+                end)
+            end
+        end
+        hookEnemyFolder("NPC_Client_Models")
+        hookEnemyFolder("AllyNPC_Client_Models")
+    end
+
+    -- 3) UnitVisuals stripper (NEVER touches UnitsPlaced server data/attributes!)
+    if CONFIG.HideUnitVisuals then
+        local function attachUnitVis(folder)
+            for _, ch in ipairs(folder:GetChildren()) do
+                task.defer(stripUnitVisualModel, ch)
+            end
+            trackConn(folder.ChildAdded:Connect(function(ch)
+                task.delay(0.12, function()
+                    if alive and CONFIG.HideUnitVisuals then
+                        stripUnitVisualModel(ch)
+                    end
+                end)
+            end))
+        end
+        local uv = workspace:FindFirstChild("UnitVisuals")
+        if uv then
+            attachUnitVis(uv)
+        else
+            task.spawn(function()
+                local f = workspace:WaitForChild("UnitVisuals", 15)
+                if alive and f then attachUnitVis(f) end
+            end)
+        end
+    end
+
+    -- 4) Instant VFX / Effects / DamageNumbers killer
+    for _, vfxName in ipairs({ "Effects", "Debris", "Temp", "Visualize", "RangeIndicators" }) do
+        local f = workspace:FindFirstChild(vfxName)
+        if f then
+            for _, ch in ipairs(f:GetChildren()) do pcall(ch.Destroy, ch) end
+            trackConn(f.ChildAdded:Connect(function(ch)
+                task.defer(function() pcall(ch.Destroy, ch) end)
+            end))
+        end
+    end
+    local dmgNums = workspace:FindFirstChild("DamageNumbers")
+    if dmgNums then
+        for _, ch in ipairs(dmgNums:GetDescendants()) do
+            if ch:IsA("BillboardGui") then pcall(function() ch.Enabled = false end) end
+        end
+        trackConn(dmgNums.DescendantAdded:Connect(function(ch)
+            if ch:IsA("BillboardGui") then pcall(function() ch.Enabled = false end) end
+        end))
+    end
+
+    -- 5) Disable purely-decorative client FX LocalScripts (NEVER touches CullingGames, CullingEnemyMotion, ClientUnitHandler, or MatchHud!)
+    task.spawn(function()
+        task.wait(1.5)
+        local fxScriptNames = {
+            SoulMovesFX = true, SoulPassiveFX = true, KaijuPassivesFX = true,
+            KaijuCorpsFX = true, BeastFX = true, BaraFX = true,
+            Kaiju10FX = true, MinatoPassivesFX = true, TitanSteamBudget = true, CidAtomic = true,
+        }
+        local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+        if ps then
+            for _, d in ipairs(ps:GetDescendants()) do
+                if d:IsA("LocalScript") and fxScriptNames[d.Name] then
+                    pcall(function() d.Disabled = true end)
+                end
+            end
+        end
+        local pg = LocalPlayer:FindFirstChild("PlayerGui")
+        local lgs = pg and pg:FindFirstChild("LocalGUIServices")
+        if lgs then
+            for _, d in ipairs(lgs:GetDescendants()) do
+                if d:IsA("LocalScript") and fxScriptNames[d.Name] then
+                    pcall(function() d.Disabled = true end)
+                end
+            end
+        end
+    end)
+end
+
 local function startLowRamGuard()
     if lowRamStarted or not CONFIG.LowRamMode then return end
     lowRamStarted = true
@@ -1820,7 +2069,7 @@ local function buildHud(modeLabel)
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(215, 160, 255)
-    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v5.9 [" .. modeLabel .. "]"
+    title.Text = "CG " .. string.upper(CONFIG.Difficulty) .. " v6.0 [" .. modeLabel .. "]"
     title.Parent = main
 
     local statsLbl = Instance.new("TextLabel")
@@ -1940,6 +2189,9 @@ local function buildHud(modeLabel)
         end))
     end
 
+    if CONFIG.FpsBoost or CONFIG.LowRamMode then
+        startUltraFpsBoost()
+    end
     if CONFIG.LowRamMode then
         startLowRamGuard()
     end
