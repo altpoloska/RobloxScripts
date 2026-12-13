@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Upstream Killbox + Daily Rerolls v2.4
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Boss-Slayer v2.5
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -184,41 +184,43 @@ local DEFAULT_CODES = {
     "RlxSage",
 }
 
--- Verified optimal 30-SP Nightmare Speedrun Suit tree (KaijuRaid.Balance):
--- Tier 1 (cost 2, pick 3 -> unlocks T2): Muscles (+10% DMG), Neural (-5% SPA), Efficiency (+10% kill Yen)
--- Tier 2 (cost 3, pick 2 -> unlocks T3): Core (+20%/R Boss/Elite), Precision (+15% Crit)
--- Tier 3 (cost 4): Overdrive (up to +35% Crit DMG), Adaptive (+25% DMG vs type)
+-- Verified optimal 28-30 SP Nightmare Wave-30 Boss-Slayer Suit tree (KaijuRaid.Balance):
+--   Tier 1 (cost 2, pick 3 -> unlocks T2): Muscles (+10% DMG), Neural (-5%/-7.5%/-10% SPA), Efficiency (+10% kill Yen)
+--   Tier 2 (cost 3, pick 2 -> unlocks T3): Core (+20%/+30%/+40% vs Bosses!), Reinforced (1/2/3 stun blocks + +15% DMG at R3!)
+--   NOTE: Skips Adaptive (needs 10 kills of same type -> 0% on Kaiju No. 9!) so 100% of SP goes into Wave 30 boss DPS & anti-stun!
+--   At 28 SP (entering Wave 30): Muscles R1 + Efficiency R1 + Core R3 (+40% Boss) + Reinforced R3 (3 stun blocks + +15% DMG) + Neural R3 (-10% SPA)!
 local SUIT_BUILD_ORDER = {
-    { id = "Muscles",    targetRank = 1, cost = 2 },
-    { id = "Neural",     targetRank = 1, cost = 2 },
-    { id = "Efficiency", targetRank = 1, cost = 2 },
-    { id = "Core",       targetRank = 1, cost = 3 },
-    { id = "Precision",  targetRank = 1, cost = 3 },
-    { id = "Overdrive",  targetRank = 1, cost = 4 },
-    { id = "Adaptive",   targetRank = 1, cost = 4 },
-    { id = "Core",       targetRank = 2, cost = 3 },
-    { id = "Core",       targetRank = 3, cost = 3 },
-    { id = "Muscles",    targetRank = 2, cost = 2 },
-    { id = "Muscles",    targetRank = 3, cost = 2 },
-    { id = "Neural",     targetRank = 2, cost = 2 },
-    { id = "Neural",     targetRank = 3, cost = 2 },
-    { id = "Precision",  targetRank = 2, cost = 3 },
-    { id = "Precision",  targetRank = 3, cost = 3 },
+    { id = "Muscles",       targetRank = 1, cost = 2 },
+    { id = "Neural",        targetRank = 1, cost = 2 },
+    { id = "Efficiency",    targetRank = 1, cost = 2 },
+    { id = "Core",          targetRank = 1, cost = 3 },
+    { id = "Reinforced",    targetRank = 1, cost = 3 },
+    { id = "Core",          targetRank = 2, cost = 3 },
+    { id = "Core",          targetRank = 3, cost = 3 },
+    { id = "Reinforced",    targetRank = 2, cost = 3 },
+    { id = "Reinforced",    targetRank = 3, cost = 3 },
+    { id = "Neural",        targetRank = 2, cost = 2 },
+    { id = "Neural",        targetRank = 3, cost = 2 },
+    { id = "Muscles",       targetRank = 2, cost = 2 },
+    { id = "Muscles",       targetRank = 3, cost = 2 },
+    { id = "Overdrive",     targetRank = 1, cost = 4 },
+    { id = "Amplification", targetRank = 1, cost = 4 },
 }
 
--- Verified Upstream 3-Lane Convergence Killbox (DEFAULT — 100% WR + 55 studs further upstream!):
---   ALL 3 paths wrap right around (-106, -345) at 18-31 studs before & after merging at (-98, -314).
---   ALL 5 combat units sit <= 13.4 studs from Speedcart (-15% upgrade discount!) AND focus-fire ALL 3 LANES together!
---   Gohu (-104, -339) sits 8.9 studs from Commander Gojo (-112, -343) -> +35% DMG/Range/Crit share!
+-- Verified Flat Y=12.30 Merged-Trunk Killbox (100% onPad, exact Bezier PathClearance CLEAR, ZERO raised roof edges!):
+--   ALL 3 lanes merge at (-98, -314) and run straight down (-99.7,-304.1) -> (-87.0,-289.9) right between all 5 combat units!
+--   ALL 5 combat units sit <= 13.4 studs from Speedcart (-15% upgrade discount!) AND hit ALL 3 stacked bosses together (3x AOE DPS)!
+--   Gohu (-79, -297) sits 6.3 studs from Commander Gojo (-81, -291) -> guaranteed +35% DMG/Range/Crit share!
+local KILLBOX_CENTER = Vector3.new(-87.0, 12.30, -295.0)
 local KILLBOX_SPOTS = {
-    Farm   = Vector3.new(-106.0, 15.68, -345.0), -- Speedcart center (-15% on all 5 combat units!)
-    Gojo   = Vector3.new(-112.0, 15.68, -343.0), -- 6.3 from Speedcart, covers ALL 3 lanes upstream!
-    Gohu   = Vector3.new(-104.0, 12.30, -339.0), -- 6.3 from Speedcart, 8.9 from Gojo (+35% share!), 22.3 maxLane!
-    SoloWoo = Vector3.new(-118.0, 12.88, -339.0), -- 13.4 from Speedcart
-    Slot4  = Vector3.new( -94.0, 12.30, -339.0), -- 13.4 from Speedcart (Dragon Emperor / DioOH)
-    Slot5  = Vector3.new(-110.0, 15.68, -337.0), -- 8.9 from Speedcart (Gohun / Julius / Kafka / Delta)
-    Extra1 = Vector3.new(-100.0, 12.30, -333.0),
-    Extra2 = Vector3.new(-114.0, 13.00, -331.0),
+    Farm    = Vector3.new(-87.0, 12.30, -299.0), -- Flat street center (exactPath=6.46 >= 5.50, -15% on ALL 5 combat units!)
+    Gojo    = Vector3.new(-81.0, 12.30, -291.0), -- exactPath=5.68, dFarm=10.0, covers merge (-98,-314) & full trunk!
+    Gohu    = Vector3.new(-79.0, 12.30, -297.0), -- exactPath=10.70, dFarm=8.2, dGojo=6.3 (+35% Commander share!)
+    SoloWoo = Vector3.new(-93.0, 12.30, -287.0), -- exactPath=6.28, dFarm=13.4, full trunk AOE!
+    Slot4   = Vector3.new(-99.0, 12.30, -293.0), -- exactPath=6.25, dFarm=13.4, dMerge=21.0 (Kaido / Dio right on road!)
+    Slot5   = Vector3.new(-93.0, 12.30, -307.0), -- exactPath=6.69, dFarm=10.0, dMerge=8.6  (Gohun / Igros / Julius / Delta)
+    Extra1  = Vector3.new(-73.0, 12.30, -302.0), -- exactPath=17.94, dFarm=14.3
+    Extra2  = Vector3.new(-73.0, 12.30, -288.5), -- exactPath=12.96
 }
 
 -- Experimental SplitSpawn spots (only used when strategy = "SplitSpawn"):
@@ -289,7 +291,9 @@ local STATE = {
     LastStatus     = "Booting...",
     ActiveCooldown = {},
     BossWave30T0   = nil,
-    UVFiredW30     = false,
+    UVFirstFiredAt = nil,
+    SjwFiredW30    = false,
+    DeltaFiredW30  = false,
     DioTSFiredW30  = false,
     JuliusFiredW30 = false,
     ExtermFiredW30 = false,
@@ -891,7 +895,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.4 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju v2.5 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -1156,7 +1160,7 @@ local function sendRunWebhook(won, durationSec, rewardSummary, rareDrops)
                 description = string.format("**Beast Trials — Kaiju City** · %s · Wave %d/30", activeDiff, STATE.Wave),
                 color = color,
                 fields = fields,
-                footer = { text = "PoloskaHub · Kaiju City v2.4 (" .. CONFIG.Strategy .. ")" },
+                footer = { text = "PoloskaHub · Kaiju City v2.5 (" .. CONFIG.Strategy .. ")" },
                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             }
         }
@@ -1539,6 +1543,8 @@ local function classifyUnit(unitName, displayName, cfg)
         return "Dio"
     elseif string.find(s, "julius") or string.find(s, "time king") then
         return "Julius"
+    elseif string.find(s, "igris") or string.find(s, "igros") then
+        return "Igros"
     elseif string.find(s, "kafka") or string.find(s, "kafko") then
         return "Kafka"
     end
@@ -1852,6 +1858,7 @@ local function applySpeedAndChaos(wantSpeed, wantChaos)
 
         if not _tutorialSkipped then
             payload.SeenKaijuCityTutorial = true
+            payload.ChaosEnemyCap = 250
             _tutorialSkipped = true
             dirty = true
         end
@@ -1913,7 +1920,9 @@ local function sellUnitModel(model)
     return model.Parent == nil
 end
 
+local _shroomBusy = false
 local function clearMushroomsStep()
+    if _shroomBusy then return end
     if not CONFIG.AutoMushrooms then return end
     if STATE.Class == "Destroyer" then return end
     local folder = Workspace:FindFirstChild("KaijuInfestation")
@@ -1925,16 +1934,31 @@ local function clearMushroomsStep()
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
 
+    _shroomBusy = true
     local savedCF = hrp.CFrame
     local clearedAny = false
 
+    -- On Wave 30, prioritize Green (+10% boss heal) & Blue (+3 boss shields) & Red (-25% DMG) first!
+    if STATE.Wave >= 30 and #children > 1 then
+        local prio = { green = 1, blue = 2, red = 3, purple = 4, orange = 5, golden = 6 }
+        table.sort(children, function(a, b)
+            local ma = string.lower(tostring(a:GetAttribute("Type") or a:GetAttribute("MushroomType") or a.Name))
+            local mb = string.lower(tostring(b:GetAttribute("Type") or b:GetAttribute("MushroomType") or b.Name))
+            local pa, pb = 9, 9
+            for k, v in pairs(prio) do
+                if string.find(ma, k, 1, true) then pa = v end
+                if string.find(mb, k, 1, true) then pb = v end
+            end
+            return pa < pb
+        end)
+    end
+
     for _, shroom in ipairs(children) do
-        if not alive or not CONFIG.Enabled or STATE.Class == "Destroyer" then break end
+        if not alive or not CONFIG.Enabled or STATE.Class == "Destroyer" or STATE.MatchEnded then break end
         if shroom and shroom.Parent == folder then
-            -- In SpawnCamp speedrun mode, Golden mushroom (+50% enemy speed) actually SPEEDS UP clears!
             local mType = string.lower(tostring(shroom:GetAttribute("Type") or shroom:GetAttribute("MushroomType") or shroom.Name))
-            if CONFIG.SkipGoldenMushroom and string.find(mType, "golden", 1, true) then
-                -- Leave Golden mushroom alive for +50% mob speed!
+            if CONFIG.SkipGoldenMushroom and STATE.Wave < 30 and string.find(mType, "golden", 1, true) then
+                -- Leave Golden mushroom alive before W30 when explicitly opted-in
             else
                 local prompt = shroom:FindFirstChildWhichIsA("ProximityPrompt", true)
                 local part = (shroom:IsA("BasePart") and shroom) or shroom:FindFirstChildWhichIsA("BasePart", true)
@@ -1972,26 +1996,57 @@ local function clearMushroomsStep()
     if clearedAny and hrp and hrp.Parent then
         pcall(function() hrp.CFrame = savedCF end)
     end
+    _shroomBusy = false
 end
 
 -- ============================================================================
 -- 10. MAIN MATCH CONTROLLER (KAIJU CITY NORMAL / NIGHTMARE)
 -- ============================================================================
-local function countActiveBosses()
+local function getEnemyPosXZ(enemy)
+    local ok, pv = pcall(function() return enemy:GetPivot().Position end)
+    if ok and pv then return pv end
+    local hrp = enemy:FindFirstChild("HumanoidRootPart") or enemy:FindFirstChildWhichIsA("BasePart", true)
+    if hrp then return hrp.Position end
+    return nil
+end
+
+local function distXZ(a, b)
+    local dx = a.X - b.X
+    local dz = a.Z - b.Z
+    return math.sqrt(dx * dx + dz * dz)
+end
+
+local function getBossProximity(centerPos)
     local npcs = Workspace:FindFirstChild("NPC")
-    if not npcs then return 0, false end
+    if not npcs then return 0, 0, math.huge, math.huge end
     local bossCnt = 0
-    local hasNo9 = false
+    local no9Cnt = 0
+    local nearestNo9 = math.huge
+    local nearestBoss = math.huge
     for _, enemy in ipairs(npcs:GetChildren()) do
         local n = string.lower(enemy.Name)
-        if string.find(n, "kaiju no. 9") or string.find(n, "kaiju no 9") then
+        local isNo9 = (string.find(n, "kaiju no. 9", 1, true) ~= nil) or (string.find(n, "kaiju no 9", 1, true) ~= nil)
+        local isHonju = (string.find(n, "honju", 1, true) ~= nil)
+        if isNo9 or isHonju then
             bossCnt += 1
-            hasNo9 = true
-        elseif string.find(n, "honju") then
-            bossCnt += 1
+            local pos = getEnemyPosXZ(enemy)
+            local d = pos and distXZ(pos, centerPos) or math.huge
+            if d < nearestBoss then nearestBoss = d end
+            if isNo9 then
+                no9Cnt += 1
+                if d < nearestNo9 then nearestNo9 = d end
+            end
         end
     end
-    return bossCnt, hasNo9
+    return bossCnt, no9Cnt, nearestNo9, nearestBoss
+end
+
+local function getNearestBossToUnit(unitModel)
+    if not (unitModel and unitModel.Parent) then return math.huge end
+    local ok, upos = pcall(function() return unitModel:GetPivot().Position end)
+    if not (ok and upos) then return math.huge end
+    local _, _, nearestNo9, nearestBoss = getBossProximity(upos)
+    return math.min(nearestNo9, nearestBoss)
 end
 
 local function runMatchLoop()
@@ -2246,7 +2301,9 @@ local function runMatchLoop()
         STATE.MatchEnded = false
         STATE.RunStartClock = os.clock()
         STATE.BossWave30T0 = nil
-        STATE.UVFiredW30 = false
+        STATE.UVFirstFiredAt = nil
+        STATE.SjwFiredW30 = false
+        STATE.DeltaFiredW30 = false
         STATE.DioTSFiredW30 = false
         STATE.JuliusFiredW30 = false
         STATE.ExtermFiredW30 = false
@@ -2264,7 +2321,16 @@ local function runMatchLoop()
     local lastSuitTry = 0
     local lastStartVote = 0
     local lastSkipPoll = 0
-    local lastShroomScan = 0
+
+    -- Dedicated non-blocking Mushroom cleaner thread (NEVER stalls upgrades, Chaos, or W30 burst at 6 FPS!)
+    task.spawn(function()
+        while alive do
+            if CONFIG.Enabled and CONFIG.AutoMushrooms and not STATE.MatchEnded and STATE.Class ~= "Destroyer" then
+                pcall(clearMushroomsStep)
+            end
+            task.wait(0.35)
+        end
+    end)
 
     -- ========================================================================
     -- MAIN TICK LOOP (0.20s)
@@ -2340,11 +2406,7 @@ local function runMatchLoop()
                 pcall(function() packets.SkipVoteRequest:Fire(true) end)
             end
 
-            -- 4. Auto-Destroy Mushrooms (if not Destroyer)
-            if (os.clock() - lastShroomScan) >= 0.30 then
-                lastShroomScan = os.clock()
-                pcall(clearMushroomsStep)
-            end
+            -- 4. Mushrooms handled asynchronously by background worker thread (zero 6-FPS main-loop stalls!)
 
             -- 5. Auto-Buy Optimal Suit Tree (whenever SP available)
             if CONFIG.AutoSuit and kaijuReq and STATE.SP >= 2 and (os.clock() - lastSuitTry) >= 1.2 then
@@ -2375,6 +2437,7 @@ local function runMatchLoop()
             local deltaSlot  = byRole.Delta
             local dioSlot    = byRole.Dio
             local juliusSlot = byRole.Julius
+            local igrosSlot  = byRole.Igros
             local sjwSlot    = byRole.SoloWoo
             local kafkaSlot  = byRole.Kafka
 
@@ -2386,6 +2449,7 @@ local function runMatchLoop()
             local deltas  = deltaSlot  and getPlacedBySlot(deltaSlot)  or {}
             local dios    = dioSlot    and getPlacedBySlot(dioSlot)    or {}
             local juliuss = juliusSlot and getPlacedBySlot(juliusSlot) or {}
+            local igross  = igrosSlot  and getPlacedBySlot(igrosSlot)  or {}
             local sjws    = sjwSlot    and getPlacedBySlot(sjwSlot)    or {}
             local kafkas  = kafkaSlot  and getPlacedBySlot(kafkaSlot)  or {}
 
@@ -2553,6 +2617,11 @@ local function runMatchLoop()
                         local m = placeUnitAt(juliusSlot, spotJulius)
                         if m then juliuss = getPlacedBySlot(juliusSlot); yen = getMoney() end
                     end
+                    if igrosSlot and #igross < igrosSlot.maxPlace and yen >= igrosSlot.placePrice then
+                        local iSpot = useKillbox and KILLBOX_SPOTS.Slot5 or ROLE_SPOTS.Extra2
+                        local m = placeUnitAt(igrosSlot, iSpot)
+                        if m then setUnitPriority(m, "First"); igross = getPlacedBySlot(igrosSlot); yen = getMoney() end
+                    end
                     local extraSpots = useSplit
                         and { SPAWN_SPOTS.Spawn2B, SPAWN_SPOTS.Spawn3B, SPAWN_SPOTS.Spawn1A }
                         or  (useKillbox and { KILLBOX_SPOTS.Extra1, KILLBOX_SPOTS.Extra2, KILLBOX_SPOTS.Slot5 } or { ROLE_SPOTS.Extra1, ROLE_SPOTS.Extra2, ROLE_SPOTS.Extra3 })
@@ -2579,6 +2648,7 @@ local function runMatchLoop()
                         table.insert(upgradeOrder, { slot = gohunSlot, models = gohuns })
                     end
                     if kafkaSlot  then table.insert(upgradeOrder, { slot = kafkaSlot,  models = kafkas }) end
+                    if igrosSlot  then table.insert(upgradeOrder, { slot = igrosSlot,  models = igross }) end
                     if deltaSlot  then table.insert(upgradeOrder, { slot = deltaSlot,  models = deltas }) end
                     if juliusSlot then table.insert(upgradeOrder, { slot = juliusSlot, models = juliuss }) end
                     if dioSlot    then table.insert(upgradeOrder, { slot = dioSlot,    models = dios }) end
@@ -2605,48 +2675,97 @@ local function runMatchLoop()
                 end
             end
 
-            -- 7. SMART ACTIVE ABILITY CHAIN (W20/W25 MINIBOSSES + W30 2x SPEED EXECUTION!)
+            -- 7. PROXIMITY-TRIGGERED WAVE-30 BOSS-SLAYER ABILITY ENGINE (ZERO WASTED CDS!)
+            --    - Monarch Destruction (300s global CD, 10 hits): SAVED 100% for Wave 30 -> strips 10/30 shields off ALL 3 bosses!
+            --    - Flaming Wrath (100s local CD, 7 hits + Burn): only fires when a boss is actually in Kaido's range (<= 34 studs)!
+            --    - Unlimited Void (10s CD, 3.3s windup + 15s stun + 3x DMG + 10x Range Hollow Purple): waits until Kaiju No. 9
+            --      reaches the Merged-Trunk Killbox (<= 32 studs) so ALL 5 units shoot the frozen boss, then RE-CASTS automatically
+            --      every time GojoVoidTime clears until all 3 Kaiju No. 9 are dead!
             if CONFIG.AutoAbilities then
-                local bossCnt, hasNo9 = countActiveBosses()
+                local bossCnt, no9Cnt, nearestNo9Dist, nearestBossDist = getBossProximity(KILLBOX_CENTER)
 
-                if (w == 20 or w == 25) and bossCnt > 0 then
-                    if #sjws > 0 then fireSpecialAbility(sjws[1], "Monarch Destruction") end
-                    if #kaidos > 0 then fireSpecialAbility(kaidos[1], "Flaming Wrath") end
-                    if w == 25 and #gojos > 0 and bossCnt >= 2 then
+                -- Wave 20: ONLY Flaming Wrath if a Honju is right in Kaido's range (CD back up well before W30!)
+                if w == 20 and bossCnt > 0 and #kaidos > 0 then
+                    if getNearestBossToUnit(kaidos[1]) <= 34 then
+                        fireSpecialAbility(kaidos[1], "Flaming Wrath (W20)")
+                    end
+                end
+
+                -- Wave 25: ONLY Unlimited Void if 2+ Honjus reach the Killbox (NEVER waste Monarch Destruction or Flaming Wrath!)
+                if w == 25 and bossCnt >= 2 and nearestBossDist <= 42 and #gojos > 0 then
+                    if gojos[1]:GetAttribute("GojoVoidTime") == nil then
                         fireSpecialAbility(gojos[1], "Unlimited Void (W25)")
                     end
                 end
 
-                if w >= 30 and (hasNo9 or bossCnt > 0) then
+                -- Wave 30: Wait until Kaiju No. 9 enters the Merged-Trunk Killbox -> full synchronized burst + UV re-cast loop!
+                if w >= 30 and (no9Cnt > 0 or bossCnt > 0) then
+                    local now = os.clock()
                     if not STATE.BossWave30T0 then
-                        STATE.BossWave30T0 = os.clock()
+                        STATE.BossWave30T0 = now
+                        logLine("Wave 30 Kaiju No. 9 spawned — holding burst until boss enters Merged-Trunk Killbox...")
                     end
-                    local dt30 = os.clock() - STATE.BossWave30T0
-                    local uvDelay = (useKillbox or useSplit) and 0.6 or 2.0
+                    local dt30 = now - STATE.BossWave30T0
+                    local bossDist = math.min(nearestNo9Dist, nearestBossDist)
+                    local hasValidBossPos = (bossDist < 1e9)
+                    local enteredKillbox = (bossDist <= 32) or ((not hasValidBossPos) and dt30 >= 30.0)
 
-                    if not STATE.UVFiredW30 and dt30 >= uvDelay then
-                        if #sjws > 0 then fireSpecialAbility(sjws[1], "Monarch Destruction (W30)") end
-                        if #kaidos > 0 then fireSpecialAbility(kaidos[1], "Flaming Wrath (W30)") end
-                        if #deltas > 0 then fireSpecialAbility(deltas[1], "Delta Force Core Breaker (W30)") end
-                        if #gojos > 0 and fireSpecialAbility(gojos[1], "Unlimited Void (W30)") then
-                            STATE.UVFiredW30 = true
+                    -- 1) Monarch Destruction (10 global hits -> strips 10/30 shields off ALL 3 bosses BEFORE UV windup finishes!)
+                    if enteredKillbox and not STATE.SjwFiredW30 and #sjws > 0 then
+                        if fireSpecialAbility(sjws[1], "Monarch Destruction (W30 - 10 shields off all 3!)") then
+                            STATE.SjwFiredW30 = true
+                            STATE.ActiveCooldown[sjws[1]] = now + 20.0
                         end
                     end
 
-                    if STATE.Class == "Exterminator" and not STATE.ExtermUsed and not STATE.ExtermFiredW30 and dt30 >= 15.5 then
+                    -- 2) Delta Force Core Breaker (15% Max HP global nuke, if equipped)
+                    if enteredKillbox and not STATE.DeltaFiredW30 and #deltas > 0 then
+                        if fireSpecialAbility(deltas[1], "Delta Force Core Breaker (W30)") then
+                            STATE.DeltaFiredW30 = true
+                            STATE.ActiveCooldown[deltas[1]] = now + 15.0
+                        end
+                    end
+
+                    -- 3) Flaming Wrath (7 local hits + Burning — ONLY when a boss is physically inside Kaido's range!)
+                    if #kaidos > 0 and getNearestBossToUnit(kaidos[1]) <= 34 then
+                        if fireSpecialAbility(kaidos[1], "Flaming Wrath (W30 - 7 shields + Burn)") then
+                            STATE.ActiveCooldown[kaidos[1]] = now + 12.0
+                        end
+                    end
+
+                    -- 4) Unlimited Void: fires ONLY when a Kaiju No. 9 is inside the Killbox (<= 32 studs), then RE-CASTS
+                    --    for Lane 2 and Lane 1 the instant each enters <= 32 studs (never freezes a boss out of team range!)
+                    if #gojos > 0 and gojos[1]:GetAttribute("GojoVoidTime") == nil then
+                        if enteredKillbox then
+                            local tag = STATE.UVFirstFiredAt and "Unlimited Void RE-CAST (W30)" or "Unlimited Void (W30 Killbox)"
+                            if fireSpecialAbility(gojos[1], tag) then
+                                if not STATE.UVFirstFiredAt then
+                                    STATE.UVFirstFiredAt = now
+                                end
+                                STATE.ActiveCooldown[gojos[1]] = now + 4.5
+                            end
+                        end
+                    end
+
+                    -- 5) Follow-up chain anchored to UVFirstFiredAt (3.3s windup + 15s UV = 18.3s), only when UV is down!
+                    local uvDown = (#gojos == 0) or (gojos[1]:GetAttribute("GojoVoidTime") == nil)
+                    local sinceUV = STATE.UVFirstFiredAt and (now - STATE.UVFirstFiredAt) or 0
+
+                    if STATE.Class == "Exterminator" and not STATE.ExtermUsed and not STATE.ExtermFiredW30 and sinceUV >= 18.5 and uvDown then
                         STATE.ExtermFiredW30 = true
                         pcall(function() kaijuReq:InvokeServer("Exterminate") end)
                         logLine("Triggered EXTERMINATOR cooldown reset + -25% SPA!")
                     end
 
-                    if not STATE.DioTSFiredW30 and dt30 >= 15.5 then
-                        if #dios > 0 and fireSpecialAbility(dios[1], "Heaven's Time Stop (W30)") then
+                    if not STATE.DioTSFiredW30 and sinceUV >= 18.5 and uvDown then
+                        if #dios > 0 and fireSpecialAbility(dios[1], "Heaven's Time Stop (W30 chain)") then
                             STATE.DioTSFiredW30 = true
                         end
                     end
 
-                    if not STATE.JuliusFiredW30 and dt30 >= 35.0 then
-                        if #juliuss > 0 and fireSpecialAbility(juliuss[1], "Julius Time Control (W30)") then
+                    local juliusAfter = (#dios > 0) and 38.5 or 18.5
+                    if not STATE.JuliusFiredW30 and sinceUV >= juliusAfter and uvDown then
+                        if #juliuss > 0 and fireSpecialAbility(juliuss[1], "Julius Time Control (W30 chain)") then
                             STATE.JuliusFiredW30 = true
                         end
                     end
