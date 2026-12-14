@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.13
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.14
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -1475,22 +1475,22 @@ local function countInventoryItem(itemName)
     local okI, inv = pcall(function() return prof:GetField("Inventory") end)
     if not (okI and type(inv) == "table" and type(inv.Items) == "table") then return nil end
 
-    local total = 0
     local direct = inv.Items[itemName]
     if type(direct) == "number" then
         return math.floor(direct)
-    elseif type(direct) == "table" then
-        total += tonumber(direct.Count) or tonumber(direct.Amount) or tonumber(direct.Quantity) or 0
     end
 
-    -- Standard Anime Reborn UUID-keyed Inventory.Items: { [uuid] = { Name = "BeastCrystal", Count = 50 } }
+    -- Handle both name-keyed ({ [itemName] = { Count = N } }) and UUID-keyed entries in one pass (avoids 2x double-counting!)
+    local total = 0
     local targetLower = string.lower(itemName)
-    for _, entry in pairs(inv.Items) do
+    for k, entry in pairs(inv.Items) do
         if type(entry) == "table" then
             local eName = tostring(entry.Name or entry.ItemName or entry.Id or "")
-            if eName == itemName or string.lower(eName) == targetLower then
+            if k == itemName or string.lower(tostring(k)) == targetLower or eName == itemName or string.lower(eName) == targetLower then
                 total += tonumber(entry.Count) or tonumber(entry.Amount) or tonumber(entry.Quantity) or 1
             end
+        elseif k == itemName and tonumber(entry) then
+            total += tonumber(entry)
         end
     end
     return math.floor(total)
