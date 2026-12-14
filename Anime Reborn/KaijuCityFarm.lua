@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.11
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.12
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -312,6 +312,9 @@ local STATE = {
     ExtermFiredW30       = false,
     GohunRelocated       = false,
     RunStartBeastInv     = nil,
+    RestartSettleUntil   = 0,
+    TickErrCount         = 0,
+    LastTickError        = "",
 }
 
 local function trackConn(c)
@@ -423,7 +426,11 @@ local function stripEnemyModelToGhostShell(model)
                 ch.CanQuery = false
             end)
             for _, sub in ipairs(ch:GetChildren()) do
-                pcall(function() sub:Destroy() end)
+                if sub:IsA("BillboardGui") or sub:IsA("SurfaceGui") then
+                    pcall(function() sub.Enabled = false end)
+                else
+                    pcall(function() sub:Destroy() end)
+                end
             end
         elseif ch.Name ~= "AnimationController" then
             pcall(function() ch:Destroy() end)
@@ -1135,7 +1142,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.10 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju v2.12 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -1551,6 +1558,12 @@ local function sendRunWebhook(won, durationSec, earned, unitEquipLines, rareDrop
     local losses = math.max(0, STATE.SessionRuns - STATE.SessionWins)
     local wr = STATE.SessionRuns > 0 and math.floor((STATE.SessionWins / STATE.SessionRuns) * 100 + 0.5) or 0
     local macroLabel = string.format("Kaiju %s Auto", activeDiff)
+    local diagLine = ""
+    if (not won) and (dmg == 0 or (STATE.TickErrCount or 0) > 0) and (STATE.LastTickError or "") ~= "" then
+        diagLine = string.format("\nErr(%d): `%s`", STATE.TickErrCount or 0, string.sub(tostring(STATE.LastTickError), 1, 90))
+    elseif (not won) and dmg == 0 then
+        diagLine = string.format("\nDebug: `%s`", string.sub(tostring(STATE.LastStatus or "-"), 1, 90))
+    end
 
     local fields = {
         {
@@ -1576,12 +1589,12 @@ local function sendRunWebhook(won, durationSec, earned, unitEquipLines, rareDrop
         {
             name = "Match stats",
             value = string.format(
-                "Time: **%s**\nDamage: **%s**\nKills: **%s**\nMacro: `%s`\nSession: **%dW / %dL (%d%%)**",
+                "Time: **%s**\nDamage: **%s**\nKills: **%s**\nMacro: `%s`\nSession: **%dW / %dL (%d%%)**%s",
                 fmtClockMS(durationSec),
                 fmtInt(dmg),
                 fmtInt(kills),
                 macroLabel,
-                STATE.SessionWins, losses, wr
+                STATE.SessionWins, losses, wr, diagLine
             ),
             inline = false,
         },
@@ -2077,7 +2090,15 @@ local function getMyPlacedUnits()
         if m:IsA("Model") then
             local cfg = m:FindFirstChild("configuration")
             local owner = cfg and cfg:FindFirstChild("Owner")
-            if owner and owner.Value == LocalPlayer.Name then
+            local isMine = false
+            if owner then
+                if owner:IsA("StringValue") then
+                    isMine = (owner.Value == LocalPlayer.Name)
+                elseif owner:IsA("ObjectValue") then
+                    isMine = (owner.Value == LocalPlayer)
+                end
+            end
+            if isMine then
                 table.insert(list, m)
             end
         end
@@ -2297,9 +2318,14 @@ local function placeUnitAt(slotInfo, preferredPos)
         end
         task.wait(0.1)
     end
-    markSpotFailed(spot)
-    logLine(string.format("Place rejected/timeout: %s (%s) at (%.1f, %.1f, %.1f) — blacklisting 30s & spiraling",
-        slotInfo.displayName, slotInfo.slotName, spot.X, spot.Y, spot.Z))
+    if (STATE.Wave or 0) >= 2 then
+        markSpotFailed(spot)
+        logLine(string.format("Place rejected/timeout: %s (%s) at (%.1f, %.1f, %.1f) — blacklisting 30s & spiraling",
+            slotInfo.displayName, slotInfo.slotName, spot.X, spot.Y, spot.Z))
+    else
+        logLine(string.format("Place rejected/timeout on W%d: %s (%s) at (%.1f, %.1f, %.1f) — keeping curated spot!",
+            STATE.Wave or 0, slotInfo.displayName, slotInfo.slotName, spot.X, spot.Y, spot.Z))
+    end
     return nil
 end
 
@@ -2687,7 +2713,7 @@ local function runMatchLoop()
     STATE.RunStartClock = os.clock()
     STATE.MatchEnded = false
     STATE.RunStartBeastInv = countInventoryItem("BeastCrystal")
-    logLine("Match detected — initializing Kaiju City Ultra-FPS Boss-Slayer v2.10...")
+    logLine("Match detected — initializing Kaiju City Ultra-FPS Boss-Slayer v2.12...")
 
     -- Disable Anime Reborn's built-in 14-minute AFKRejoin (AutoPlay.Idle calls AutoPlayPersistence:InvokeServer("rejoin")
     -- whenever no keyboard InputBegan occurs — VirtualUser does NOT reset it! Verified: SettingsUI L1050-1085).
@@ -3067,6 +3093,11 @@ local function runMatchLoop()
         STATE.TojiW30ForcedAt = 0
         STATE.ExtermFiredW30 = false
         STATE.GohunRelocated = false
+        STATE.RestartSettleUntil = os.clock() + 1.5
+        STATE.TickErrCount = 0
+        STATE.LastTickError = ""
+        slotsMapped = false
+        lastSlotTry = 0
         local invSnap = countInventoryItem("BeastCrystal")
         if invSnap ~= nil then STATE.RunStartBeastInv = invSnap end
         table.clear(STATE.ActiveCooldown)
@@ -3084,10 +3115,12 @@ local function runMatchLoop()
     local lastStartVote = 0
     local lastSkipPoll = 0
 
+    local lastTickErrLog = 0
+
     -- Dedicated non-blocking Mushroom cleaner thread (NEVER stalls upgrades, Chaos, or W30 burst at 6 FPS!)
     task.spawn(function()
         while alive do
-            if CONFIG.Enabled and CONFIG.AutoMushrooms and not STATE.MatchEnded and STATE.Class ~= "Destroyer" then
+            if CONFIG.Enabled and CONFIG.AutoMushrooms and not STATE.MatchEnded and STATE.Class ~= "Destroyer" and os.clock() >= (STATE.RestartSettleUntil or 0) then
                 pcall(clearMushroomsStep)
             end
             task.wait(0.35)
@@ -3095,9 +3128,9 @@ local function runMatchLoop()
     end)
 
     -- ========================================================================
-    -- MAIN TICK LOOP (0.20s)
+    -- MAIN TICK LOOP (0.10s, xpcall-guarded against transient Replay/Reset nils!)
     -- ========================================================================
-    while alive do
+    local function runMatchTick()
         local w = getWave()
         local yen = getMoney()
         STATE.Wave = w
@@ -3686,9 +3719,23 @@ local function runMatchLoop()
                     end
                 end
             end
-
-            task.wait(0.10)
         end
+    end
+
+    while alive do
+        local okTick, errTick = xpcall(runMatchTick, function(e)
+            return tostring(e)
+        end)
+        if not okTick then
+            STATE.TickErrCount = (STATE.TickErrCount or 0) + 1
+            STATE.LastTickError = tostring(errTick)
+            local nowErr = os.clock()
+            if (nowErr - lastTickErrLog) >= 5.0 then
+                lastTickErrLog = nowErr
+                logLine("Recovered tick error: " .. tostring(errTick))
+            end
+        end
+        task.wait(0.10)
     end
 end
 
