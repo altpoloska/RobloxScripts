@@ -1,12 +1,13 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.8
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.9
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
 
     Tailored for your team (and auto-adapts to any hotbar order or unit swaps):
-      Gohu [Instinct] (Miracle) · Gojo [Reborn] (Miracle) · DioOH [Evo] (Miracle)
-      Julius [Evo] (Miracle)    · Solo Woo [MONARCH] (Miracle) · Speedcart (Fortune)
+      Gohu [Instinct] (Miracle) · Gojo [Reborn] (Miracle)   · Taja [Evo] (Miracle)
+      Yoti [Evo] (Miracle)      · Solo Woo [MONARCH] (Miracle) · Speedcart (Fortune)
+      + full support for Kafko [Kaji 8], DioOH [Evo], Julius [Evo], Kaido [Hybrid], Gohun [Beast]
 
     Daily Trait Reroll Maximizer (100% Verified from ReplicatedStorage.Libs.Fractures):
       - Nightmare (Act 2): 50% BeastCrystal drop, cap 125 / day (resets 00:00 UTC)
@@ -303,6 +304,10 @@ local STATE = {
     DioTSFiredW30        = false,
     DioTSUntilGTime      = 0,
     JuliusFiredW30       = false,
+    YutaMimicryFiredW30  = false,
+    KafkaFiredW30        = false,
+    TojiAutoUseTriedAt   = 0,
+    TojiW30ForcedAt      = 0,
     ExtermFiredW30       = false,
     GohunRelocated       = false,
     RunStartBeastInv     = nil,
@@ -1129,7 +1134,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.8 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju v2.9 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -1989,6 +1994,10 @@ local function classifyUnit(unitName, displayName, cfg)
         return "Dio"
     elseif string.find(s, "julius") or string.find(s, "time king") then
         return "Julius"
+    elseif string.find(s, "toji") or string.find(s, "taja") then
+        return "Toji"
+    elseif string.find(s, "yuta") or string.find(s, "yoti") then
+        return "Yuta"
     elseif string.find(s, "igris") or string.find(s, "igros") then
         return "Igros"
     elseif string.find(s, "kafka") or string.find(s, "kafko") then
@@ -2307,7 +2316,7 @@ local function hasSpecialAbilityUnlocked(model)
     return true
 end
 
-local function fireSpecialAbility(model, tagName)
+local function fireSpecialAbility(model, tagName, extraPayload)
     local unitRemote = getUnitRemote()
     if not (unitRemote and model and model.Parent) then return false end
     if not hasSpecialAbilityUnlocked(model) then return false end
@@ -2315,9 +2324,28 @@ local function fireSpecialAbility(model, tagName)
     if STATE.ActiveCooldown[model] and now < STATE.ActiveCooldown[model] then
         return false
     end
-    pcall(function() unitRemote:FireServer("SpecialAbility", { unit = model }) end)
+    local payload = { unit = model }
+    if type(extraPayload) == "table" then
+        for k, v in pairs(extraPayload) do
+            payload[k] = v
+        end
+    end
+    pcall(function() unitRemote:FireServer("SpecialAbility", payload) end)
     STATE.ActiveCooldown[model] = now + 2.5
     logLine("Activated SpecialAbility: " .. tostring(tagName or model.Name))
+    return true
+end
+
+-- Toggle server AutoUse tag on a unit (verified: StarterGui.LocalGUIServices.SideDock.UnitManager.Live)
+local function setUnitAutoUse(model, wantAutoUse)
+    local unitRemote = getUnitRemote()
+    if not (unitRemote and model and model.Parent) then return false end
+    local hasTag = false
+    pcall(function() hasTag = model:HasTag("AutoUse") end)
+    if hasTag == (wantAutoUse == true) then
+        return false
+    end
+    pcall(function() unitRemote:FireServer("RegisterAutoUse", { unit = model }) end)
     return true
 end
 
@@ -2610,7 +2638,7 @@ local function runMatchLoop()
     STATE.RunStartClock = os.clock()
     STATE.MatchEnded = false
     STATE.RunStartBeastInv = countInventoryItem("BeastCrystal")
-    logLine("Match detected — initializing Kaiju City Ultra-FPS Boss-Slayer v2.8...")
+    logLine("Match detected — initializing Kaiju City Ultra-FPS Boss-Slayer v2.9...")
 
     -- Disable Anime Reborn's built-in 14-minute AFKRejoin (AutoPlay.Idle calls AutoPlayPersistence:InvokeServer("rejoin")
     -- whenever no keyboard InputBegan occurs — VirtualUser does NOT reset it! Verified: SettingsUI L1050-1085).
@@ -2685,6 +2713,16 @@ local function runMatchLoop()
                 if STATE.Wave >= 30 then
                     STATE.JuliusFiredW30 = true
                 end
+            elseif string.find(saName, "mimicry", 1, true) or string.find(uName, "yuta", 1, true) then
+                if STATE.Wave >= 30 then
+                    STATE.YutaMimicryFiredW30 = true
+                end
+                logLine("Confirmed Yuta Cursed Mimicry (15s copied move + element buff!)")
+            elseif string.find(saName, "kaiju no. 8", 1, true) or string.find(uName, "kafka", 1, true) then
+                if STATE.Wave >= 30 then
+                    STATE.KafkaFiredW30 = true
+                end
+                logLine("Confirmed Kafka Kaiju No. 8 transformation (+250% DMG & Fear!)")
             end
         end))
     end
@@ -2974,6 +3012,10 @@ local function runMatchLoop()
         STATE.DioTSFiredW30 = false
         STATE.DioTSUntilGTime = 0
         STATE.JuliusFiredW30 = false
+        STATE.YutaMimicryFiredW30 = false
+        STATE.KafkaFiredW30 = false
+        STATE.TojiAutoUseTriedAt = 0
+        STATE.TojiW30ForcedAt = 0
         STATE.ExtermFiredW30 = false
         STATE.GohunRelocated = false
         local invSnap = countInventoryItem("BeastCrystal")
@@ -3106,6 +3148,8 @@ local function runMatchLoop()
             local farmSlot   = byRole.Farm
             local gojoSlot   = byRole.Gojo
             local gohuSlot   = byRole.Gohu
+            local tojiSlot   = byRole.Toji
+            local yutaSlot   = byRole.Yuta
             local gohunSlot  = byRole.Gohun
             local kaidoSlot  = byRole.Kaido
             local deltaSlot  = byRole.Delta
@@ -3118,6 +3162,8 @@ local function runMatchLoop()
             local farms   = farmSlot   and getPlacedBySlot(farmSlot)   or {}
             local gojos   = gojoSlot   and getPlacedBySlot(gojoSlot)   or {}
             local gohus   = gohuSlot   and getPlacedBySlot(gohuSlot)   or {}
+            local tojis   = tojiSlot   and getPlacedBySlot(tojiSlot)   or {}
+            local yutas   = yutaSlot   and getPlacedBySlot(yutaSlot)   or {}
             local gohuns  = gohunSlot  and getPlacedBySlot(gohunSlot)  or {}
             local kaidos  = kaidoSlot  and getPlacedBySlot(kaidoSlot)  or {}
             local deltas  = deltaSlot  and getPlacedBySlot(deltaSlot)  or {}
@@ -3135,24 +3181,30 @@ local function runMatchLoop()
                 if s and s.role ~= "Farm" then
                     local ut = string.lower(tostring(s.unitType or ""))
                     local pt = string.lower(tostring(s.placementType or ""))
-                    if ut == "hybrid" or ut == "air" or pt == "air" or s.role == "Gohu" or s.role == "Gohun" or s.role == "Kaido" then
+                    if ut == "hybrid" or ut == "air" or pt == "air" or s.role == "Gohu" or s.role == "Gohun" or s.role == "Kaido" or s.role == "Kafka" or s.role == "Toji" then
                         airUnitCount += 1
                     end
                 end
             end
             local full3LaneAir = useSplit and (airUnitCount >= 3)
 
+            -- Killbox synergy geometry (ALL <= 13.4 studs from Speedcart -15%):
+            --   Toji at Slot5 (-93,-307): dMerge=8.6, dFarm=10.0, dGohu=17.2, dYuta(Slot4)=15.2 -> Gohu & Yuta BOTH inside Toji's Assassin's Instinct from Upg 0!
+            --   Yuta at Slot4 (-99,-293): dFarm=13.4, dToji=15.2, dGohu=20.4, dGojo=18.1, dSoloWoo=8.5 -> ALL allies inside Yuta's Cursed Mimicry range!
             local spotFarm   = full3LaneAir and SPAWN_SPOTS.Spawn1C or (useKillbox and KILLBOX_SPOTS.Farm   or ROLE_SPOTS.Farm)
             local spotGojo   = useSplit and SPAWN_SPOTS.Spawn1B     or (useKillbox and KILLBOX_SPOTS.Gojo   or ROLE_SPOTS.Gojo)
             local spotGohu   = full3LaneAir and SPAWN_SPOTS.Spawn1D or (useKillbox and KILLBOX_SPOTS.Gohu   or ROLE_SPOTS.Gohu)
-            local spotKaido  = useSplit and SPAWN_SPOTS.Spawn2A     or (useKillbox and KILLBOX_SPOTS.Slot4  or ROLE_SPOTS.Extra1)
+            local spotToji   = useSplit and SPAWN_SPOTS.Spawn2A     or (useKillbox and KILLBOX_SPOTS.Slot5  or ROLE_SPOTS.Extra2)
+            local spotYuta   = useSplit and SPAWN_SPOTS.Spawn3B     or (useKillbox and KILLBOX_SPOTS.Slot4  or ROLE_SPOTS.Extra1)
+            local spotKaido  = useSplit and SPAWN_SPOTS.Spawn2A     or (useKillbox and (yutaSlot and KILLBOX_SPOTS.Extra1 or KILLBOX_SPOTS.Slot4) or ROLE_SPOTS.Extra1)
             local spotSjw    = useSplit and (kaidoSlot and SPAWN_SPOTS.Spawn3A or SPAWN_SPOTS.Spawn2A) or (useKillbox and KILLBOX_SPOTS.SoloWoo or ROLE_SPOTS.SoloWoo)
-            local spotDio    = useSplit and (kaidoSlot and SPAWN_SPOTS.Spawn3B or SPAWN_SPOTS.Spawn3A) or (useKillbox and (kaidoSlot and KILLBOX_SPOTS.Slot5 or KILLBOX_SPOTS.Slot4) or ROLE_SPOTS.Dio)
-            local spotJulius = useSplit and SPAWN_SPOTS.Spawn2B     or (useKillbox and KILLBOX_SPOTS.Slot5  or ROLE_SPOTS.Julius)
-            local spotGohunFinal = useSplit and SPAWN_SPOTS.Spawn3B or (useKillbox and KILLBOX_SPOTS.Slot5  or ROLE_SPOTS.Extra2)
+            local spotDio    = useSplit and (kaidoSlot and SPAWN_SPOTS.Spawn3B or SPAWN_SPOTS.Spawn3A) or (useKillbox and ((kaidoSlot or yutaSlot) and (tojiSlot and KILLBOX_SPOTS.Extra1 or KILLBOX_SPOTS.Slot5) or KILLBOX_SPOTS.Slot4) or ROLE_SPOTS.Dio)
+            local spotJulius = useSplit and SPAWN_SPOTS.Spawn2B     or (useKillbox and (tojiSlot and KILLBOX_SPOTS.Extra2 or KILLBOX_SPOTS.Slot5) or ROLE_SPOTS.Julius)
+            local spotGohunFinal = useSplit and SPAWN_SPOTS.Spawn3B or (useKillbox and (tojiSlot and KILLBOX_SPOTS.Extra2 or KILLBOX_SPOTS.Slot5) or ROLE_SPOTS.Extra2)
 
-            -- Step A: Wave 1 — Place Speedcart (563¥) + cheap Wave-1 opener (Gohun at Spawn 1, or Kaido at Killbox if no Gohun!)
-            local needKaidoW1First = (not gohunSlot) and (kaidoSlot ~= nil) and (#kaidos == 0) and (farmSlot ~= nil) and (#farms == 0)
+            -- Step A: Wave 1 — Place Speedcart (563¥) + cheap Wave-1 opener (Taja [Evo] 1,250¥ -> Gohun 1,250¥ -> Yoti 1,350¥ -> Kaido 1,840¥!)
+            local hasCheapW1 = (tojiSlot ~= nil) or (gohunSlot ~= nil) or (yutaSlot ~= nil)
+            local needKaidoW1First = (not hasCheapW1) and (kaidoSlot ~= nil) and (#kaidos == 0) and (farmSlot ~= nil) and (#farms == 0)
                 and (yen >= kaidoSlot.placePrice) and (yen < (farmSlot.placePrice + kaidoSlot.placePrice))
             if needKaidoW1First then
                 local m = placeUnitAt(kaidoSlot, spotKaido)
@@ -3167,15 +3219,31 @@ local function runMatchLoop()
                 yen = getMoney()
                 farms = getPlacedBySlot(farmSlot)
             end
-            if (useKillbox or useSplit) and gohunSlot and #gohuns == 0 and not STATE.GohunRelocated and yen >= gohunSlot.placePrice then
+            if tojiSlot and #tojis == 0 and yen >= tojiSlot.placePrice then
+                -- Taja [Evo] (1,250¥) opens Wave 1 directly in Killbox Slot5 (dMerge=8.6): faster W1 clear -> earlier Gojo & Chaos Mode!
+                local m = placeUnitAt(tojiSlot, spotToji)
+                if m then
+                    setUnitPriority(m, "First")
+                    tojis = getPlacedBySlot(tojiSlot)
+                    yen = getMoney()
+                end
+            elseif (useKillbox or useSplit) and gohunSlot and #gohuns == 0 and not STATE.GohunRelocated and yen >= gohunSlot.placePrice then
                 local m = placeUnitAt(gohunSlot, SPAWN_SPOTS.Spawn1A)
                 if m then
                     setUnitPriority(m, "First")
                     gohuns = getPlacedBySlot(gohunSlot)
                     yen = getMoney()
                 end
-            elseif (not gohunSlot) and kaidoSlot and #kaidos == 0 and (#gojos == 0) and yen >= kaidoSlot.placePrice then
-                -- When Gohun is swapped out (e.g. for DioOH / Igros), open Wave 1 directly with Kaido [Hybrid] at Killbox!
+            elseif (not tojiSlot) and (not gohunSlot) and yutaSlot and #yutas == 0 and (#gojos == 0) and yen >= yutaSlot.placePrice then
+                -- Yoti [Evo] (1,350¥) opens Wave 1 when Toji/Gohun aren't equipped -> immediate Pure Love Rika stacking!
+                local m = placeUnitAt(yutaSlot, spotYuta)
+                if m then
+                    setUnitPriority(m, "First")
+                    yutas = getPlacedBySlot(yutaSlot)
+                    yen = getMoney()
+                end
+            elseif (not hasCheapW1) and kaidoSlot and #kaidos == 0 and (#gojos == 0) and yen >= kaidoSlot.placePrice then
+                -- Fallback Wave-1 opener with Kaido [Hybrid] at Killbox
                 local m = placeUnitAt(kaidoSlot, spotKaido)
                 if m then
                     setUnitPriority(m, "First")
@@ -3249,6 +3317,16 @@ local function runMatchLoop()
                     end
                 end
 
+                -- Step D3: Place cheap Yoti [Evo] (1,350¥) right after Gohu so Pure Love Rika stacks & Toji Assassin's Instinct ramp early!
+                if (#gohus >= 1 or not gohuSlot) and yutaSlot and #yutas < yutaSlot.maxPlace and yen >= yutaSlot.placePrice then
+                    local m = placeUnitAt(yutaSlot, spotYuta)
+                    if m then
+                        setUnitPriority(m, "First")
+                        yutas = getPlacedBySlot(yutaSlot)
+                        yen = getMoney()
+                    end
+                end
+
                 -- Step E: Finish maxing Speedcart
                 local farmMaxed = (not farmSlot) or (#farms == 0) or (getUnitNextUpgradeCost(farms[1], farmSlot) == nil)
                 if farmSlot and #farms > 0 and not farmMaxed then
@@ -3280,6 +3358,14 @@ local function runMatchLoop()
 
                 -- Step F: Place all remaining combat units into the Killbox (don't stall past Wave 10!)
                 if (#gohus >= 1 or not gohuSlot) and (farmMaxed or w >= 10) then
+                    if tojiSlot and #tojis < tojiSlot.maxPlace and yen >= tojiSlot.placePrice then
+                        local m = placeUnitAt(tojiSlot, spotToji)
+                        if m then setUnitPriority(m, "First"); tojis = getPlacedBySlot(tojiSlot); yen = getMoney() end
+                    end
+                    if yutaSlot and #yutas < yutaSlot.maxPlace and yen >= yutaSlot.placePrice then
+                        local m = placeUnitAt(yutaSlot, spotYuta)
+                        if m then setUnitPriority(m, "First"); yutas = getPlacedBySlot(yutaSlot); yen = getMoney() end
+                    end
                     if not useSplit and kaidoSlot and #kaidos < kaidoSlot.maxPlace and yen >= kaidoSlot.placePrice then
                         local m = placeUnitAt(kaidoSlot, spotKaido)
                         if m then setUnitPriority(m, "First"); kaidos = getPlacedBySlot(kaidoSlot); yen = getMoney() end
@@ -3297,11 +3383,11 @@ local function runMatchLoop()
                         if m then setUnitPriority(m, "First"); sjws = getPlacedBySlot(sjwSlot); yen = getMoney() end
                     end
                     if deltaSlot and #deltas < deltaSlot.maxPlace and yen >= deltaSlot.placePrice then
-                        local m = placeUnitAt(deltaSlot, useSplit and SPAWN_SPOTS.Spawn2B or (useKillbox and KILLBOX_SPOTS.Slot5 or ROLE_SPOTS.Extra2))
+                        local m = placeUnitAt(deltaSlot, useSplit and SPAWN_SPOTS.Spawn2B or (useKillbox and (tojiSlot and KILLBOX_SPOTS.Extra2 or KILLBOX_SPOTS.Slot5) or ROLE_SPOTS.Extra2))
                         if m then deltas = getPlacedBySlot(deltaSlot); yen = getMoney() end
                     end
                     if kafkaSlot and #kafkas < kafkaSlot.maxPlace and yen >= kafkaSlot.placePrice then
-                        local kSpot = useSplit and SPAWN_SPOTS.Spawn2B or (useKillbox and KILLBOX_SPOTS.Slot5 or ROLE_SPOTS.Extra1)
+                        local kSpot = useSplit and SPAWN_SPOTS.Spawn2B or (useKillbox and (tojiSlot and KILLBOX_SPOTS.Extra1 or KILLBOX_SPOTS.Slot5) or ROLE_SPOTS.Extra1)
                         local m = placeUnitAt(kafkaSlot, kSpot)
                         if m then setUnitPriority(m, "First"); kafkas = getPlacedBySlot(kafkaSlot); yen = getMoney() end
                     end
@@ -3310,7 +3396,7 @@ local function runMatchLoop()
                         if m then juliuss = getPlacedBySlot(juliusSlot); yen = getMoney() end
                     end
                     if igrosSlot and #igross < igrosSlot.maxPlace and yen >= igrosSlot.placePrice then
-                        local iSpot = useKillbox and KILLBOX_SPOTS.Slot5 or ROLE_SPOTS.Extra2
+                        local iSpot = useKillbox and (tojiSlot and KILLBOX_SPOTS.Extra2 or KILLBOX_SPOTS.Slot5) or ROLE_SPOTS.Extra2
                         local m = placeUnitAt(igrosSlot, iSpot)
                         if m then setUnitPriority(m, "First"); igross = getPlacedBySlot(igrosSlot); yen = getMoney() end
                     end
@@ -3326,27 +3412,30 @@ local function runMatchLoop()
                     end
                 end
 
-                -- Step G: Milestone-First Combat Upgrade Priority (100% unlocks ALL 4 Wave-30 Special Abilities even on low-Yen runs!)
-                --   1) Gohu [Instinct] -> MAX (112k, #1 DPS + boosts Commander Gojo +35%!)
-                --   2) Solo Woo [MONARCH] -> Upg 6 (only 33.4k -> 86% max DMG + unlocks Monarch Destruction!)
-                --   3) DioOH [Evo] -> MAX Upg 9 (95.5k -> unlocks 20s MAP-WIDE Heavens: Time Stop + Hybrid + DioScar!)
-                --   4) Kaido [Hybrid] -> MAX Upg 9 (81.1k -> unlocks 7-hit Flaming Wrath + Full AOE!)
-                --   5) Solo Woo [MONARCH] -> Upg 7..11 (83.9k -> finishes last +700 DMG with leftover W26-W30 Yen!)
+                -- Step G: Milestone-First Combat Upgrade Priority (maxes Gohu + Taja [Evo] + Yoti [Evo] + SJW Upg 6 BEFORE Wave 30!)
+                --   1) Gohu [Instinct] -> MAX (~95k w/ Speedcart, #1 Hybrid AOE + Commander +35% share + feeds Toji aura!)
+                --   2) Taja [Evo]      -> MAX (~84k w/ Speedcart, x3.5 Boss Killer + +10% Crit / -5% SPA Phys aura!)
+                --   3) Solo Woo        -> Upg 6 (~28.4k w/ Speedcart -> unlocks Monarch Destruction -10 shields!)
+                --   4) Yoti [Evo]      -> MAX (~60.5k w/ Speedcart -> unlocks Cursed Mimicry + Rika +10% vuln!)
+                --   5) DioOH / Kaido / Kafka (if equipped) -> MAX
+                --   6) Solo Woo        -> Upg 7..11 (finishes remaining DMG with leftover W24-W30 Yen!)
                 local kaidoPrep = useSplit and (#kaidos > 0) and (w >= 8) and (getUnitUpgradeLevel(kaidos[1]) < 4)
                 local gohuLow = (#gohus > 0 and getUnitUpgradeLevel(gohus[1]) < 3)
                 if farmMaxed or kaidoPrep or gohuLow then
                     local upgradeOrder = {}
                     if kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos, cap = 4, reserve = true }) end
                     if gohuSlot   then table.insert(upgradeOrder, { slot = gohuSlot,   models = gohus,  reserve = true }) end
+                    if tojiSlot   then table.insert(upgradeOrder, { slot = tojiSlot,   models = tojis,  reserve = true }) end
                     if sjwSlot    then table.insert(upgradeOrder, { slot = sjwSlot,    models = sjws,   cap = 6, reserve = true }) end
+                    if yutaSlot   then table.insert(upgradeOrder, { slot = yutaSlot,   models = yutas,  reserve = true }) end
                     if dioSlot    then table.insert(upgradeOrder, { slot = dioSlot,    models = dios,   reserve = true }) end
                     if kaidoSlot and not kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos, reserve = true }) end
+                    if kafkaSlot  then table.insert(upgradeOrder, { slot = kafkaSlot,  models = kafkas, reserve = true }) end
                     if sjwSlot    then table.insert(upgradeOrder, { slot = sjwSlot,    models = sjws }) end
                     if gojoSlot   then table.insert(upgradeOrder, { slot = gojoSlot,   models = gojos }) end
                     if gohunSlot and ((not useKillbox and not useSplit) or STATE.GohunRelocated) then
                         table.insert(upgradeOrder, { slot = gohunSlot, models = gohuns })
                     end
-                    if kafkaSlot  then table.insert(upgradeOrder, { slot = kafkaSlot,  models = kafkas }) end
                     if igrosSlot  then table.insert(upgradeOrder, { slot = igrosSlot,  models = igross }) end
                     if deltaSlot  then table.insert(upgradeOrder, { slot = deltaSlot,  models = deltas }) end
                     if juliusSlot then table.insert(upgradeOrder, { slot = juliusSlot, models = juliuss }) end
@@ -3390,6 +3479,33 @@ local function runMatchLoop()
             --      (22.0 game-sec = 11.0s real @ 2x) -> ZERO-GAP chain -> Unlimited Void RE-CAST!
             if CONFIG.AutoAbilities then
                 local bossCnt, no9Cnt, nearestNo9Dist, nearestBossDist = getBossProximity(KILLBOX_CENTER)
+                local nowAb = os.clock()
+
+                -- Taja [Evo] Cursed Inventory: AutoUse on Waves 1..29 (Pistols vs Air, Tool vs Mobs, Heavenly Sword vs W20/W25 Bosses),
+                -- then LOCK Heavenly Sword (Choice=1, x3.5 Boss DMG + +20% Range!) on Wave 30!
+                if #tojis > 0 and hasSpecialAbilityUnlocked(tojis[1]) then
+                    local tojiM = tojis[1]
+                    if w < 30 then
+                        if (nowAb - (STATE.TojiAutoUseTriedAt or 0)) >= 1.8 then
+                            if setUnitAutoUse(tojiM, true) then
+                                STATE.TojiAutoUseTriedAt = nowAb
+                                logLine("Enabled Taja [Evo] Cursed Inventory AutoUse (W1-W29)")
+                            end
+                        end
+                    else
+                        local hasAuto = false
+                        pcall(function() hasAuto = tojiM:HasTag("AutoUse") end)
+                        if hasAuto and (nowAb - (STATE.TojiAutoUseTriedAt or 0)) >= 1.8 then
+                            if setUnitAutoUse(tojiM, false) then
+                                STATE.TojiAutoUseTriedAt = nowAb
+                                logLine("Disabled Taja [Evo] AutoUse for Wave 30 Heavenly Sword lock")
+                            end
+                        elseif (not hasAuto) and (tojiM:GetAttribute("TojiWeaponIndex") ~= 1) and (nowAb - (STATE.TojiW30ForcedAt or 0)) >= 2.0 then
+                            STATE.TojiW30ForcedAt = nowAb
+                            fireSpecialAbility(tojiM, "Taja [Evo] -> Heavenly Sword (W30 x3.5 Boss!)", { Choice = 1 })
+                        end
+                    end
+                end
 
                 -- Wave 20: ONLY Flaming Wrath if a Honju is right in Kaido's range (CD back up well before W30!)
                 if w == 20 and bossCnt > 0 and #kaidos > 0 then
@@ -3423,6 +3539,28 @@ local function runMatchLoop()
                     if enteredKillbox and not STATE.SjwFiredW30 and #sjws > 0 then
                         if fireSpecialAbility(sjws[1], "Monarch Destruction (W30 - 10 shields off all 3!)") then
                             STATE.ActiveCooldown[sjws[1]] = now + 3.0
+                        end
+                    end
+
+                    -- 1B) Yoti [Evo] Cursed Mimicry (copies Gohu [Light +15% DMG + giant AOE] -> Toji [Fierce +25% Crit DMG] -> SJW [Dark Flames] for 15s!)
+                    if enteredKillbox and not STATE.YutaMimicryFiredW30 and #yutas > 0 and hasSpecialAbilityUnlocked(yutas[1]) then
+                        local mimicTarget = gohus[1] or tojis[1] or sjws[1] or dios[1] or gojos[1]
+                        if mimicTarget and mimicTarget.Parent then
+                            if fireSpecialAbility(yutas[1], "Yoti [Evo] Cursed Mimicry -> " .. tostring(mimicTarget.Name) .. " (W30)", { Targets = { mimicTarget } }) then
+                                STATE.ActiveCooldown[yutas[1]] = now + 3.0
+                                if not specialUseEv then STATE.YutaMimicryFiredW30 = true end
+                            end
+                        end
+                    end
+
+                    -- 1C) Kafko [Kaji 8] Kaiju No. 8 Transform (if equipped & 100% Combat Power ready; never early-roars!)
+                    if enteredKillbox and not STATE.KafkaFiredW30 and #kafkas > 0 and hasSpecialAbilityUnlocked(kafkas[1]) then
+                        local kM = kafkas[1]
+                        if kM:GetAttribute("AbilityReady") == true and kM:GetAttribute("KajiForm") ~= true then
+                            if fireSpecialAbility(kM, "Kafko [Kaji 8] Transform (W30 +250% DMG & Fear!)") then
+                                STATE.ActiveCooldown[kM] = now + 3.0
+                                if not specialUseEv then STATE.KafkaFiredW30 = true end
+                            end
                         end
                     end
 
