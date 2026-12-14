@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.14
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.15
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -32,7 +32,7 @@
       getgenv().autoReplay          = true         -- Auto-vote Restart / switch difficulty on EndGame
       getgenv().autoClaimQuests     = true         -- Auto-claim Daily Login + completed Daily Quests (TraitCrystal)
       getgenv().autoCodes           = true         -- Auto-redeem active codes in Lobby
-      getgenv().autoBuyGoldPacks    = true         -- Auto-buy 5x BeastPack for Gold in Lobby (every 4h)
+      getgenv().autoBuyGoldPacks    = true         -- Auto-buy 5x BeastPack + Traveling Merchant Gold items (TraitCrystal & PotentialKey) every 4h
       getgenv().autoBuyShopCrystals = false        -- Opt-in: spend KaijuCores on FracturesShop BeastCrystal (150 ea)
       getgenv().disable3d           = false        -- Set true for AFK / UgPhone blackout + Low-RAM
       getgenv().lowRam              = false        -- Set true to strip VFX/ViewportFrames
@@ -142,6 +142,8 @@ local CONFIG = {
     AutoClaimQuests     = readBoolOpt({ "autoClaimQuests", "AutoClaimQuests" }, true),
     AutoCodes           = readBoolOpt({ "autoCodes", "AutoCodes" }, true),
     AutoBuyGoldPacks    = readBoolOpt({ "autoBuyGoldPacks", "AutoBuyGoldPacks" }, true),
+    AutoBuyGoldMerchant = readBoolOpt({ "autoBuyGoldMerchant", "AutoBuyGoldMerchant" }, true),
+    AutoBuyGoldDetour   = readBoolOpt({ "autoBuyGoldLobbyDetour", "AutoBuyGoldLobbyDetour", "autoBuyGoldDetour", "AutoBuyGoldDetour" }, true),
     AutoBuyShopCrystals = readBoolOpt({ "autoBuyShopCrystals", "AutoBuyShopCrystals" }, false),
     WebhookUrl          = readStrOpt({ "webhook", "Webhook", "webhookUrl", "WebhookUrl" }, ""),
     DiscordUserId       = readStrOpt({ "discordUserId", "DiscordUserId" }, ""),
@@ -1699,16 +1701,57 @@ local function autoRedeemCodes()
     end
 end
 
-local function autoBuyGoldBeastPacks()
-    if not CONFIG.AutoBuyGoldPacks then return end
-    local prof = getLocalProfile()
-    local gold = 0
-    if prof then
-        local okG, cur = pcall(function() return prof:GetField("Currencies") end)
-        if okG and type(cur) == "table" then
-            gold = tonumber(cur.Gold) or 0
+local function getCurrentGoldShopRotation()
+    local okM, mLib = pcall(function()
+        return require(ReplicatedStorage.Libs.MerchantLib)
+    end)
+    if okM and type(mLib) == "table" and type(mLib.GetTime) == "function" then
+        local okT, res = pcall(mLib.GetTime, mLib)
+        if okT and type(res) == "table" and tonumber(res.Time) then
+            return math.floor(tonumber(res.Time))
         end
     end
+    return math.floor(os.time() / 14400)
+end
+
+local function getGoldShopCachePath()
+    return "kaiju_gold_shop_" .. tostring(LocalPlayer.UserId) .. ".json"
+end
+
+local function readGoldShopCheckedRotation()
+    if not (isfile and readfile) then return nil end
+    local p = getGoldShopCachePath()
+    if not isfile(p) then return nil end
+    local okR, raw = pcall(readfile, p)
+    if not (okR and type(raw) == "string" and #raw > 0) then return nil end
+    local okD, dec = pcall(HttpService.JSONDecode, HttpService, raw)
+    if okD and type(dec) == "table" and tonumber(dec.rotation) then
+        return math.floor(tonumber(dec.rotation))
+    end
+    return nil
+end
+
+local function writeGoldShopCheckedRotation(rot)
+    if not writefile then return end
+    local okEnc, js = pcall(HttpService.JSONEncode, HttpService, { rotation = tonumber(rot) or 0, ts = os.time() })
+    if okEnc then
+        pcall(writefile, getGoldShopCachePath(), js)
+    end
+end
+
+local function getProfileGold()
+    local prof = getLocalProfile()
+    if not prof then return 0, prof end
+    local okG, cur = pcall(function() return prof:GetField("Currencies") end)
+    if okG and type(cur) == "table" then
+        return tonumber(cur.Gold) or 0, prof
+    end
+    return 0, prof
+end
+
+local function autoBuyGoldBeastPacks()
+    if not CONFIG.AutoBuyGoldPacks then return end
+    local gold, prof = getProfileGold()
     if gold < 10000 then return end
 
     local events = ReplicatedStorage:FindFirstChild("Events")
@@ -1737,6 +1780,79 @@ local function autoBuyGoldBeastPacks()
             logLine("Gold BeastPack buy result: " .. tostring(type(res) == "table" and (res.ok or res.message) or res))
         end
     end
+end
+
+-- Traveling Merchant (Jay's Shop): buy ONLY Gold offers for TraitCrystal (rerolls) & PotentialKey (non-Frost!)
+local GOLD_MERCHANT_PRIORITY = { "TraitCrystal", "PotentialKey" }
+
+local function autoBuyGoldMerchantItems()
+    if not (CONFIG.AutoBuyGoldPacks and CONFIG.AutoBuyGoldMerchant) then return end
+    local gold, prof = getProfileGold()
+    if gold < 5000 then return end
+
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local merchantRemote = events and events:FindFirstChild("Merchant")
+    if not (merchantRemote and merchantRemote:IsA("RemoteFunction")) then return end
+
+    local okGet, items = pcall(function() return merchantRemote:InvokeServer("GetItems") end)
+    if not (okGet and type(items) == "table") then return end
+
+    local itemsBought = {}
+    if prof then
+        local okB, mb = pcall(function() return prof:GetField("MerchantItemsBought") end)
+        if okB and type(mb) == "table" and type(mb.ItemsBought) == "table" then
+            itemsBought = mb.ItemsBought
+        end
+    end
+
+    for _, itemName in ipairs(GOLD_MERCHANT_PRIORITY) do
+        local offer = items[itemName]
+        if type(offer) == "table" then
+            local costType = tostring(offer.CostType or "Gold")
+            local cost = tonumber(offer.Cost) or 0
+            local stock = math.floor(tonumber(offer.Amount) or 0)
+            local alreadyBought = math.floor(tonumber(itemsBought[itemName]) or 0)
+            local stockLeft = math.max(0, stock - alreadyBought)
+            gold = getProfileGold()
+            if costType == "Gold" and cost > 0 and stockLeft > 0 and gold >= cost then
+                local qty = math.min(stockLeft, math.floor(gold / cost))
+                if qty > 0 then
+                    logLine(string.format("Buying %dx %s from Merchant (%d Gold)...", qty, itemName, qty * cost))
+                    local okBuy, res = pcall(function() return merchantRemote:InvokeServer("BuyItem", itemName, qty) end)
+                    if okBuy and type(res) == "table" then
+                        logLine(string.format("Merchant %s result: ok=%s msg=%s", itemName, tostring(res.Result), tostring(res.Message or "")))
+                    end
+                    task.wait(0.25)
+                end
+            end
+        end
+    end
+end
+
+local function runAllLobbyGoldShops()
+    pcall(autoBuyGoldBeastPacks)
+    pcall(autoBuyGoldMerchantItems)
+    writeGoldShopCheckedRotation(getCurrentGoldShopRotation())
+end
+
+local function needsGoldShopLobbyDetour()
+    if not (CONFIG.AutoBuyGoldPacks and CONFIG.AutoBuyGoldDetour) then return false end
+    local gold, prof = getProfileGold()
+    if gold < 5000 then return false end
+    local rot = getCurrentGoldShopRotation()
+    if readGoldShopCheckedRotation() ~= rot then
+        return true
+    end
+    if prof and gold >= 10000 then
+        local okShop, shopLib = pcall(function() return require(ReplicatedStorage.Libs.BeastPackShop) end)
+        local okF, field = pcall(function() return prof:GetField("BeastPackShop") end)
+        if okShop and type(shopLib) == "table" and okF then
+            local bought = shopLib.boughtIn(field, rot)
+            local stock = tonumber(shopLib.STOCK) or 5
+            if bought < stock then return true end
+        end
+    end
+    return false
 end
 
 -- Opt-in: spend KaijuCores on BeastCrystal in Beast Trials Shop (FracturesShop, 150 Cores ea, stock 500)
@@ -1815,11 +1931,13 @@ local function runLobbyLoop()
     logLine("Lobby ready — loading daily caps & background claims...")
     pcall(getDailyCrystalStatus)
 
-    -- Run Lobby claims/codes/shops asynchronously so they NEVER block HUD or stage join!
+    -- Run Lobby claims/codes/shops asynchronously, and track initial Gold-shop completion so Lobby doesn't teleport out mid-buy!
+    local goldShopsDone = false
     task.spawn(function()
         task.wait(0.4)
         pcall(autoClaimDailyAndQuests, true)
-        pcall(autoBuyGoldBeastPacks)
+        pcall(runAllLobbyGoldShops)
+        goldShopsDone = true
         pcall(autoBuyShopBeastCrystals)
         pcall(autoRedeemCodes)
     end)
@@ -1872,8 +1990,11 @@ local function runLobbyLoop()
         return Vector3.new(1307.2, 5.0, -110918.4)
     end
 
-    -- Give quick Lobby claims 1.2s head-start before teleporting out
-    task.wait(1.2)
+    -- Give quick Lobby claims + Gold shop purchases up to 3.5s before teleporting back into Nightmare/Normal
+    local shopWaitEnd = os.clock() + 3.5
+    while alive and not goldShopsDone and os.clock() < shopWaitEnd do
+        task.wait(0.15)
+    end
     local lastShopCheck = os.clock()
     local playQueueFailedCount = 0
 
@@ -1898,7 +2019,7 @@ local function runLobbyLoop()
                 end
                 if (os.clock() - lastShopCheck) >= 300 then
                     lastShopCheck = os.clock()
-                    pcall(autoBuyGoldBeastPacks)
+                    pcall(runAllLobbyGoldShops)
                     pcall(autoClaimDailyAndQuests, true)
                 end
                 task.wait(8.0)
@@ -2973,6 +3094,18 @@ local function runMatchLoop()
                     return
                 elseif targetDiff == "WaitReset" or targetDiff ~= curDiff then
                     switchKaijuStage(targetDiff)
+                    replayScheduled = false
+                    return
+                elseif needsGoldShopLobbyDetour() then
+                    logLine("4h Gold Shop rotation pending -> LobbyTeleport to buy Gold packs / TraitCrystal / PotentialKey...")
+                    local lobbyTp = events and events:FindFirstChild("LobbyTeleport")
+                    if lobbyTp and lobbyTp:IsA("RemoteEvent") then
+                        for _ = 1, 3 do
+                            if not alive then break end
+                            pcall(function() lobbyTp:FireServer("request") end)
+                            task.wait(3.0)
+                        end
+                    end
                     replayScheduled = false
                     return
                 end
