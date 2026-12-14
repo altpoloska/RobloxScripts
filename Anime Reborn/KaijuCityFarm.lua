@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.12
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.13
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -26,7 +26,7 @@
       getgenv().difficulty          = "Nightmare"  -- Used when farmDailyRerolls = false
       getgenv().kaijuClass          = "Commander"  -- "Commander" (fastest, free max Gojo) or "Destroyer"
       getgenv().commanderTarget     = "Gojo"       -- Unit keyword to receive Commander free-max
-      getgenv().autoChaos           = true         -- Chaos Mode on Waves 3-28 for fastest clears
+      getgenv().autoChaos           = true         -- Chaos Mode on Waves 1-29 in Killbox (auto-fixed AutoSkip!)
       getgenv().autoMushrooms       = true         -- Auto-destroy mushrooms when not Destroyer
       getgenv().autoSuit            = true         -- Auto-buy optimal 30 SP Suit tree
       getgenv().autoReplay          = true         -- Auto-vote Restart / switch difficulty on EndGame
@@ -129,7 +129,7 @@ local CONFIG = {
     KaijuClass          = readStrOpt({ "kaijuClass", "KaijuClass", "class", "Class" }, "Commander"),
     CommanderTarget     = readStrOpt({ "commanderTarget", "CommanderTarget" }, "Gojo"),
     AutoChaos           = readBoolOpt({ "autoChaos", "AutoChaos", "chaosMode", "ChaosMode" }, true),
-    ChaosStartWave      = readNumOpt({ "chaosStartWave", "ChaosStartWave" }, (strategyMode == "Safe") and 3 or 2),
+    ChaosStartWave      = readNumOpt({ "chaosStartWave", "ChaosStartWave" }, (strategyMode == "Safe") and 3 or ((strategyMode == "Killbox") and 1 or 2)),
     ChaosStopWave       = readNumOpt({ "chaosStopWave", "ChaosStopWave" }, 30),
     SkipSlowers         = readBoolOpt({ "skipSlowers", "SkipSlowers" }, false),
     SkipGoldenMushroom  = readBoolOpt({ "skipGoldenMushroom", "SkipGoldenMushroom" }, false),
@@ -2438,8 +2438,8 @@ local function applySpeedAndChaos(wantSpeed, wantChaos)
     local settingsEv = ev:FindFirstChild("SettingsEvent")
     local speedReq = ev:FindFirstChild("GameSpeedRequest")
 
-    -- Respect ExclusiveSettings.AGAINST.ChaosMode: AutoSkip is OFF while ChaosMode is ON
-    local wantAutoSkip = (not wantChaos) and CONFIG.AutoSkip
+    -- Game ChaosToggle forces AutoSkip = true (SkipWaves requires ClientSettings.AutoSkip == true for 5s skips!)
+    local wantAutoSkip = wantChaos or CONFIG.AutoSkip
     local liveChaos = (ReplicatedStorage:GetAttribute("ChaosModeOn") == true)
     local now = os.clock()
 
@@ -2497,8 +2497,8 @@ local function applySpeedAndChaos(wantSpeed, wantChaos)
             payload.ChaosMode = wantChaos
             if wantChaos then
                 payload.AutoSpeed2x = false
-                payload.AutoSkip = false
-                _lastAutoSkipSent = false
+                payload.AutoSkip = true
+                _lastAutoSkipSent = true
             end
             _lastChaosSent = wantChaos
             _lastChaosRetry = now
@@ -3193,10 +3193,12 @@ local function runMatchLoop()
                 end
             end
 
-            -- 3. Speed & Chaos Controller (2x on W1 -> full Chaos W2..W29 -> 2x on Wave 30!)
+            -- 3. Speed & Chaos Controller (Killbox: Chaos W1..W29 w/ AutoSkip=true -> 2x on W30; Safe/Split: after opener)
             local cmdrModels = commanderSlot and getPlacedBySlot(commanderSlot) or {}
             local earlyDefenseUp
-            if STATE.Class == "Commander" then
+            if CONFIG.Strategy == "Killbox" then
+                earlyDefenseUp = (not byRole.Farm) or (#getPlacedBySlot(byRole.Farm) >= 1) or (w >= 2)
+            elseif STATE.Class == "Commander" then
                 earlyDefenseUp = (#cmdrModels > 0) and (STATE.CommanderDone or getUnitUpgradeLevel(cmdrModels[1]) >= 4)
             else
                 -- Destroyer / Exterminator has no Commander Free-Max -> wait until Hybrid DPS (Gohu/Yoti) or Gojo Upg 4+ is up before Chaos Mode!
@@ -3205,8 +3207,8 @@ local function runMatchLoop()
             local wantChaos = CONFIG.AutoChaos and earlyDefenseUp and (w >= CONFIG.ChaosStartWave) and (w < CONFIG.ChaosStopWave)
             applySpeedAndChaos(2, wantChaos)
 
-            -- Fallback CanSkip poll (catches mid-match script injection)
-            if CONFIG.AutoSkip and not wantChaos and packets and packets.SkipVoteRequest and gsGet("CanSkip", false) == true and (os.clock() - lastSkipPoll) >= 1.0 then
+            -- Fallback CanSkip poll (catches mid-match injection and guarantees 5s Chaos skips if SkipVoteState packet was missed)
+            if (CONFIG.AutoSkip or wantChaos) and packets and packets.SkipVoteRequest and gsGet("CanSkip", false) == true and (os.clock() - lastSkipPoll) >= 0.75 then
                 lastSkipPoll = os.clock()
                 pcall(function() packets.SkipVoteRequest:Fire(true) end)
             end
@@ -3292,9 +3294,14 @@ local function runMatchLoop()
             local spotJulius = useSplit and SPAWN_SPOTS.Spawn2B     or (useKillbox and (tojiSlot and KILLBOX_SPOTS.Extra2 or KILLBOX_SPOTS.Slot5) or ROLE_SPOTS.Julius)
             local spotGohunFinal = useSplit and SPAWN_SPOTS.Spawn3B or (useKillbox and (tojiSlot and KILLBOX_SPOTS.Extra2 or KILLBOX_SPOTS.Slot5) or ROLE_SPOTS.Extra2)
 
-            -- Step A: Wave 1 — Place Speedcart (563¥) + cheap Wave-1 opener (Taja [Evo] 1,250¥ -> Gohun 1,250¥ -> Yoti 1,350¥ -> Kaido 1,840¥!)
+            -- Killbox farm-first: place & max Speedcart 7/7 from W1 under Chaos before spending on combat units
+            local killboxFarmFirst = useKillbox and (farmSlot ~= nil)
+            local farmMaxedEarly = (not farmSlot) or (#farms > 0 and getUnitNextUpgradeCost(farms[1], farmSlot) == nil)
+            local killboxCombatReady = (not killboxFarmFirst) or farmMaxedEarly or (w >= 12)
+
+            -- Step A: Place Speedcart FIRST; in Safe/SplitSpawn also place cheap Wave-1 opener
             local hasCheapW1 = (tojiSlot ~= nil) or (gohunSlot ~= nil) or (yutaSlot ~= nil)
-            local needKaidoW1First = (not hasCheapW1) and (kaidoSlot ~= nil) and (#kaidos == 0) and (farmSlot ~= nil) and (#farms == 0)
+            local needKaidoW1First = (not killboxFarmFirst) and (not hasCheapW1) and (kaidoSlot ~= nil) and (#kaidos == 0) and (farmSlot ~= nil) and (#farms == 0)
                 and (yen >= kaidoSlot.placePrice) and (yen < (farmSlot.placePrice + kaidoSlot.placePrice))
             if needKaidoW1First then
                 local m = placeUnitAt(kaidoSlot, spotKaido)
@@ -3308,42 +3315,46 @@ local function runMatchLoop()
                 placeUnitAt(farmSlot, spotFarm)
                 yen = getMoney()
                 farms = getPlacedBySlot(farmSlot)
+                farmMaxedEarly = (#farms > 0 and getUnitNextUpgradeCost(farms[1], farmSlot) == nil)
+                killboxCombatReady = (not killboxFarmFirst) or farmMaxedEarly or (w >= 12)
             end
-            if tojiSlot and #tojis == 0 and yen >= tojiSlot.placePrice then
-                -- Taja [Evo] (1,250¥) opens Wave 1 directly in Killbox Slot5 (dMerge=8.6): faster W1 clear -> earlier Gojo & Chaos Mode!
-                local m = placeUnitAt(tojiSlot, spotToji)
-                if m then
-                    setUnitPriority(m, "First")
-                    tojis = getPlacedBySlot(tojiSlot)
-                    yen = getMoney()
-                end
-            elseif (useKillbox or useSplit) and gohunSlot and #gohuns == 0 and not STATE.GohunRelocated and yen >= gohunSlot.placePrice then
-                local m = placeUnitAt(gohunSlot, SPAWN_SPOTS.Spawn1A)
-                if m then
-                    setUnitPriority(m, "First")
-                    gohuns = getPlacedBySlot(gohunSlot)
-                    yen = getMoney()
-                end
-            elseif (not tojiSlot) and (not gohunSlot) and yutaSlot and #yutas == 0 and (#gojos == 0) and yen >= yutaSlot.placePrice then
-                -- Yoti [Evo] (1,350¥) opens Wave 1 when Toji/Gohun aren't equipped -> immediate Pure Love Rika stacking!
-                local m = placeUnitAt(yutaSlot, spotYuta)
-                if m then
-                    setUnitPriority(m, "First")
-                    yutas = getPlacedBySlot(yutaSlot)
-                    yen = getMoney()
-                end
-            elseif (not hasCheapW1) and kaidoSlot and #kaidos == 0 and (#gojos == 0) and yen >= kaidoSlot.placePrice then
-                -- Fallback Wave-1 opener with Kaido [Hybrid] at Killbox
-                local m = placeUnitAt(kaidoSlot, spotKaido)
-                if m then
-                    setUnitPriority(m, "First")
-                    kaidos = getPlacedBySlot(kaidoSlot)
-                    yen = getMoney()
+            if killboxCombatReady then
+                -- In Killbox farm-first mode, place Gohu + Gojo BEFORE Taja so Air & Commander Free-Max go down immediately after Speedcart 7/7!
+                if (not killboxFarmFirst) and tojiSlot and #tojis == 0 and yen >= tojiSlot.placePrice then
+                    local m = placeUnitAt(tojiSlot, spotToji)
+                    if m then
+                        setUnitPriority(m, "First")
+                        tojis = getPlacedBySlot(tojiSlot)
+                        yen = getMoney()
+                    end
+                elseif (not killboxFarmFirst) and (useKillbox or useSplit) and gohunSlot and #gohuns == 0 and not STATE.GohunRelocated and yen >= gohunSlot.placePrice then
+                    local m = placeUnitAt(gohunSlot, SPAWN_SPOTS.Spawn1A)
+                    if m then
+                        setUnitPriority(m, "First")
+                        gohuns = getPlacedBySlot(gohunSlot)
+                        yen = getMoney()
+                    end
+                elseif (not tojiSlot) and (not gohunSlot) and yutaSlot and #yutas == 0 and (#gojos == 0) and yen >= yutaSlot.placePrice then
+                    local m = placeUnitAt(yutaSlot, spotYuta)
+                    if m then
+                        setUnitPriority(m, "First")
+                        yutas = getPlacedBySlot(yutaSlot)
+                        yen = getMoney()
+                    end
+                elseif (not hasCheapW1) and kaidoSlot and #kaidos == 0 and (#gojos == 0) and yen >= kaidoSlot.placePrice then
+                    local m = placeUnitAt(kaidoSlot, spotKaido)
+                    if m then
+                        setUnitPriority(m, "First")
+                        kaidos = getPlacedBySlot(kaidoSlot)
+                        yen = getMoney()
+                    end
                 end
             end
 
-            -- Step B: Wave 2 — Place Gojo [Limitless/Reborn] (4,000¥) & IMMEDIATELY Commander FREE-MAX!
-            if gojoSlot and #gojos < gojoSlot.maxPlace and yen >= gojoSlot.placePrice then
+            -- Step B: Place Gojo [Limitless/Reborn] (4,000¥) & IMMEDIATELY Commander FREE-MAX!
+            -- In Killbox farm-first mode, wait until Speedcart 7/7 (and Gohu if equipped) or W12 failsafe.
+            local canPlaceGojo = (not killboxFarmFirst) or (farmMaxedEarly and (#gohus >= 1 or not gohuSlot)) or (w >= 12)
+            if canPlaceGojo and gojoSlot and #gojos < gojoSlot.maxPlace and yen >= gojoSlot.placePrice then
                 local m = placeUnitAt(gojoSlot, spotGojo)
                 if m then
                     setUnitPriority(m, "First")
@@ -3371,21 +3382,24 @@ local function runMatchLoop()
                 end
             end
 
-            -- Only invest in Speedcart upgrades / next units AFTER primary Wave-2 defense (Gojo) is placed!
-            local primaryPlaced = (not gojoSlot) or (#gojos >= 1)
+            -- Killbox farm-first: max Speedcart straight to 7/7 before Gohu/Gojo; Safe/Split: after primary Gojo
+            local primaryPlaced = killboxFarmFirst or (not gojoSlot) or (#gojos >= 1)
             if primaryPlaced then
-                -- Step C: Upgrade Speedcart up to Upg 3 early (huge ROI), save for Gohu before Wave 6 Air!
-                local needSaveForGohu = (gohuSlot ~= nil) and (#gohus == 0) and (w >= 4)
+                -- Step C: Upgrade Speedcart directly to max (Killbox) or to Upg 3 early (Safe/Split)
+                local needSaveForGohu = (not killboxFarmFirst) and (gohuSlot ~= nil) and (#gohus == 0) and (w >= 4)
                 local needSaveForKaido = useSplit and (kaidoSlot ~= nil) and (#kaidos == 0) and (w >= 7)
                 if farmSlot and #farms > 0 and not needSaveForGohu and not needSaveForKaido then
                     local cost, lvl = getUnitNextUpgradeCost(farms[1], farmSlot)
-                    local farmTarget = (#gohus == 0) and 3 or farmSlot.maxUpgrades
+                    local farmTarget = (killboxFarmFirst or #gohus >= 1) and farmSlot.maxUpgrades or 3
                     if cost and lvl < farmTarget and yen >= cost then
                         if upgradeUnitOnce(farms[1]) then
                             yen = getMoney()
                         end
                     end
                 end
+
+                local farmMaxed = (not farmSlot) or (#farms == 0) or (getUnitNextUpgradeCost(farms[1], farmSlot) == nil)
+                local allowCombatPlacements = (not killboxFarmFirst) or farmMaxed or (w >= 12)
 
                 -- Step D1 (SplitSpawn only): Place Dragon Emperor [Hybrid] at Spawn 2 BEFORE Wave 10
                 if useSplit and kaidoSlot and #kaidos < kaidoSlot.maxPlace and yen >= kaidoSlot.placePrice then
@@ -3398,7 +3412,7 @@ local function runMatchLoop()
                 end
 
                 -- Step D2: Place Gohu [Instinct] (6,900¥, Hybrid Air+Ground!) inside Speedcart -15% AND Commander Gojo +35% share!
-                if gohuSlot and #gohus < gohuSlot.maxPlace and yen >= gohuSlot.placePrice then
+                if allowCombatPlacements and gohuSlot and #gohus < gohuSlot.maxPlace and yen >= gohuSlot.placePrice then
                     local m = placeUnitAt(gohuSlot, spotGohu)
                     if m then
                         setUnitPriority(m, "First")
@@ -3408,7 +3422,7 @@ local function runMatchLoop()
                 end
 
                 -- Step D3: Place cheap Yoti [Evo] (1,350¥) right after Gohu so Pure Love Rika stacks & Toji Assassin's Instinct ramp early!
-                if (#gohus >= 1 or not gohuSlot) and yutaSlot and #yutas < yutaSlot.maxPlace and yen >= yutaSlot.placePrice then
+                if allowCombatPlacements and (#gohus >= 1 or not gohuSlot) and yutaSlot and #yutas < yutaSlot.maxPlace and yen >= yutaSlot.placePrice then
                     local m = placeUnitAt(yutaSlot, spotYuta)
                     if m then
                         setUnitPriority(m, "First")
@@ -3417,8 +3431,7 @@ local function runMatchLoop()
                     end
                 end
 
-                -- Step E: Finish maxing Speedcart
-                local farmMaxed = (not farmSlot) or (#farms == 0) or (getUnitNextUpgradeCost(farms[1], farmSlot) == nil)
+                -- Step E: Finish maxing Speedcart (for non-Killbox paths or leftover levels)
                 if farmSlot and #farms > 0 and not farmMaxed then
                     local cost = getUnitNextUpgradeCost(farms[1], farmSlot)
                     if cost and yen >= cost then
@@ -3446,8 +3459,8 @@ local function runMatchLoop()
                     end
                 end
 
-                -- Step F: Place all remaining combat units into the Killbox (don't stall past Wave 10!)
-                if (#gohus >= 1 or not gohuSlot) and (farmMaxed or w >= 10) then
+                -- Step F: Place all remaining combat units into the Killbox (don't stall past Wave 10/12!)
+                if allowCombatPlacements and (#gohus >= 1 or not gohuSlot) and (farmMaxed or w >= 12) then
                     if tojiSlot and #tojis < tojiSlot.maxPlace and yen >= tojiSlot.placePrice then
                         local m = placeUnitAt(tojiSlot, spotToji)
                         if m then setUnitPriority(m, "First"); tojis = getPlacedBySlot(tojiSlot); yen = getMoney() end
@@ -3460,9 +3473,9 @@ local function runMatchLoop()
                         local m = placeUnitAt(kaidoSlot, spotKaido)
                         if m then setUnitPriority(m, "First"); kaidos = getPlacedBySlot(kaidoSlot); yen = getMoney() end
                     end
-                    if not useKillbox and not useSplit and gohunSlot and #gohuns < gohunSlot.maxPlace and yen >= gohunSlot.placePrice then
+                    if (killboxFarmFirst or (not useKillbox and not useSplit)) and gohunSlot and #gohuns < gohunSlot.maxPlace and yen >= gohunSlot.placePrice then
                         local m = placeUnitAt(gohunSlot, spotGohunFinal)
-                        if m then setUnitPriority(m, "First"); gohuns = getPlacedBySlot(gohunSlot); yen = getMoney() end
+                        if m then setUnitPriority(m, "First"); STATE.GohunRelocated = true; gohuns = getPlacedBySlot(gohunSlot); yen = getMoney() end
                     end
                     if dioSlot and #dios < dioSlot.maxPlace and yen >= dioSlot.placePrice then
                         local m = placeUnitAt(dioSlot, spotDio)
