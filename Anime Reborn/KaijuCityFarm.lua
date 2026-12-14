@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.10
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.11
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -3162,7 +3162,13 @@ local function runMatchLoop()
 
             -- 3. Speed & Chaos Controller (2x on W1 -> full Chaos W2..W29 -> 2x on Wave 30!)
             local cmdrModels = commanderSlot and getPlacedBySlot(commanderSlot) or {}
-            local earlyDefenseUp = (#cmdrModels > 0) and (STATE.Class ~= "Commander" or STATE.CommanderDone or getUnitUpgradeLevel(cmdrModels[1]) >= 4)
+            local earlyDefenseUp
+            if STATE.Class == "Commander" then
+                earlyDefenseUp = (#cmdrModels > 0) and (STATE.CommanderDone or getUnitUpgradeLevel(cmdrModels[1]) >= 4)
+            else
+                -- Destroyer / Exterminator has no Commander Free-Max -> wait until Hybrid DPS (Gohu/Yoti) or Gojo Upg 4+ is up before Chaos Mode!
+                earlyDefenseUp = (#gohus >= 1) or (#yutas >= 1) or (#cmdrModels > 0 and getUnitUpgradeLevel(cmdrModels[1]) >= 4)
+            end
             local wantChaos = CONFIG.AutoChaos and earlyDefenseUp and (w >= CONFIG.ChaosStartWave) and (w < CONFIG.ChaosStopWave)
             applySpeedAndChaos(2, wantChaos)
 
@@ -3478,6 +3484,10 @@ local function runMatchLoop()
                     if gohuSlot   then table.insert(upgradeOrder, { slot = gohuSlot,   models = gohus,  reserve = true }) end
                     if tojiSlot   then table.insert(upgradeOrder, { slot = tojiSlot,   models = tojis,  reserve = true }) end
                     if sjwSlot    then table.insert(upgradeOrder, { slot = sjwSlot,    models = sjws,   cap = 6, reserve = true }) end
+                    if STATE.Class ~= "Commander" and gojoSlot then
+                        -- Non-Commander (Destroyer/Exterminator): upgrade Gojo to Upg 6 (~93k) to unlock Unlimited Void before Wave 25/30!
+                        table.insert(upgradeOrder, { slot = gojoSlot, models = gojos, cap = 6, reserve = true })
+                    end
                     if yutaSlot   then table.insert(upgradeOrder, { slot = yutaSlot,   models = yutas,  reserve = true }) end
                     if dioSlot    then table.insert(upgradeOrder, { slot = dioSlot,    models = dios,   reserve = true }) end
                     if kaidoSlot and not kaidoPrep then table.insert(upgradeOrder, { slot = kaidoSlot, models = kaidos, reserve = true }) end
