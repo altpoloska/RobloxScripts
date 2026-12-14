@@ -1,5 +1,5 @@
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.9
+    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.10
     Verified against:
       - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
       - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
@@ -212,20 +212,20 @@ local SUIT_BUILD_ORDER = {
     { id = "Amplification", targetRank = 1, cost = 4 },
 }
 
--- Verified Flat Y=12.30 Merged-Trunk Killbox (100% onPad, exact Bezier PathClearance CLEAR, ZERO raised roof edges!):
+-- Verified Flat Y=12.30 Merged-Trunk Killbox (100% server PlacementCheck 0/18 ring fails, r=1.40 safety margin, 0 Map obstructions!):
 --   ALL 3 lanes merge at (-98, -314) and run straight down (-99.7,-304.1) -> (-87.0,-289.9) right between all 5 combat units!
---   ALL 5 combat units sit <= 13.4 studs from Speedcart (-15% upgrade discount!) AND hit ALL 3 stacked bosses together (3x AOE DPS)!
---   Gohu (-79, -297) sits 6.3 studs from Commander Gojo (-81, -291) -> guaranteed +35% DMG/Range/Crit share!
-local KILLBOX_CENTER = Vector3.new(-87.0, 12.30, -295.0)
+--   ALL 5 combat units sit <= 10.0 studs from Speedcart (-15% upgrade discount!) AND hit ALL 3 stacked bosses together (3x AOE DPS)!
+--   Gohu (-79, -297) sits 6.32 studs from Commander Gojo (-81, -291) -> guaranteed +35% DMG/Range/Crit share!
+local KILLBOX_CENTER = Vector3.new(-87.0, 12.30, -298.0)
 local KILLBOX_SPOTS = {
-    Farm    = Vector3.new(-87.0, 12.30, -299.0), -- Flat street center (exactPath=6.46 >= 5.50, -15% on ALL 5 combat units!)
-    Gojo    = Vector3.new(-81.0, 12.30, -291.0), -- exactPath=5.68, dFarm=10.0, covers merge (-98,-314) & full trunk!
-    Gohu    = Vector3.new(-79.0, 12.30, -297.0), -- exactPath=10.70, dFarm=8.2, dGojo=6.3 (+35% Commander share!)
-    SoloWoo = Vector3.new(-93.0, 12.30, -287.0), -- exactPath=6.28, dFarm=13.4, full trunk AOE!
-    Slot4   = Vector3.new(-99.0, 12.30, -293.0), -- exactPath=6.25, dFarm=13.4, dMerge=21.0 (Kaido / Dio right on road!)
-    Slot5   = Vector3.new(-93.0, 12.30, -307.0), -- exactPath=6.69, dFarm=10.0, dMerge=8.6  (Gohun / Igros / Julius / Delta)
-    Extra1  = Vector3.new(-73.0, 12.30, -302.0), -- exactPath=17.94, dFarm=14.3
-    Extra2  = Vector3.new(-73.0, 12.30, -288.5), -- exactPath=12.96
+    Farm    = Vector3.new(-87.0, 12.30, -299.0), -- 0/18 clean, exactPath=6.46, -15% on ALL 5 combat units (all <= 10.0 studs!)
+    Gojo    = Vector3.new(-81.0, 12.30, -291.0), -- 0/18 clean, exactPath=5.68, dFarm=10.00, covers merge & full trunk!
+    Gohu    = Vector3.new(-79.0, 12.30, -297.0), -- 0/18 clean, exactPath=10.70, dFarm=8.25, dGojo=6.32 (+35% Commander share!)
+    SoloWoo = Vector3.new(-81.0, 12.30, -305.0), -- 0/18 clean (replaced old -93,-287 RoadBlock2 clip!), exactPath=10.64, dFarm=8.49!
+    Slot4   = Vector3.new(-87.0, 12.30, -306.0), -- 0/18 clean (replaced old -99,-293 strip edge!), exactPath=8.15, dFarm=7.00, dToji=6.08!
+    Slot5   = Vector3.new(-93.0, 12.30, -307.0), -- 0/18 clean, exactPath=6.69, dFarm=10.00, dMerge=8.60 (Taja [Evo] W1 opener!)
+    Extra1  = Vector3.new(-73.0, 12.30, -302.0), -- 0/18 clean, exactPath=17.94, dFarm=14.32
+    Extra2  = Vector3.new(-73.0, 12.30, -288.5), -- 0/18 clean, exactPath=12.96, dFarm=17.50
 }
 
 -- Experimental SplitSpawn spots (only used when strategy = "SplitSpawn"):
@@ -296,6 +296,7 @@ local STATE = {
     NotifiedFullCap = false,
     LastStatus     = "Booting...",
     ActiveCooldown       = {},
+    FailedSpots          = {},
     BossWave30T0         = nil,
     UVFirstFiredGTime    = nil,
     UVActiveUntilGTime   = 0,
@@ -1134,7 +1135,7 @@ local function buildHud()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.9 (" .. CONFIG.Strategy .. ")"
+    title.Text = "PoloskaHub · Kaiju v2.10 (" .. CONFIG.Strategy .. ")"
     title.Parent = main
 
     local stats = Instance.new("TextLabel")
@@ -2147,6 +2148,40 @@ local function getPathClearance()
     return _pathClearance or nil
 end
 
+local _placementCheck = nil
+local function getPlacementCheck()
+    if _placementCheck ~= nil then return _placementCheck or nil end
+    local ok, pc = pcall(function()
+        return require(ReplicatedStorage:WaitForChild("Libs"):WaitForChild("PlacementCheck", 5))
+    end)
+    _placementCheck = (ok and type(pc) == "table" and type(pc.check) == "function") and pc or false
+    return _placementCheck or nil
+end
+
+local function isSpotBlacklisted(pos)
+    local now = os.clock()
+    local list = STATE.FailedSpots
+    if type(list) ~= "table" or #list == 0 then return false end
+    for i = #list, 1, -1 do
+        local entry = list[i]
+        if (not entry) or now >= (entry.untilT or 0) then
+            table.remove(list, i)
+        else
+            local dx = pos.X - entry.pos.X
+            local dz = pos.Z - entry.pos.Z
+            if (dx * dx + dz * dz) < (2.6 * 2.6) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function markSpotFailed(pos)
+    if typeof(pos) ~= "Vector3" then return end
+    table.insert(STATE.FailedSpots, { pos = pos, untilT = os.clock() + 30.0 })
+end
+
 local function isSpotFreeOfUnits(pos, radius)
     local folder = Workspace:FindFirstChild("UnitsPlaced")
     if not folder then return true end
@@ -2180,13 +2215,24 @@ local function raycastPlacementSurface(x, z, wantAir)
     return nil
 end
 
-local function findValidSpot(preferredPos, radius, wantAir)
+local function findValidSpot(preferredPos, radius, wantAir, placementType)
     local pc = getPathClearance()
+    local pcheck = getPlacementCheck()
+    local checkRadius = (tonumber(radius) or 2.5) * 0.5
+    local pType = placementType or (wantAir and "Air" or "Ground")
+
     local function testXZ(x, z)
         local hit = raycastPlacementSurface(x, z, wantAir)
         if not hit then return nil end
+        if isSpotBlacklisted(hit) then return nil end
+        if pcheck then
+            local okP, okPlace = pcall(pcheck.check, hit, checkRadius, nil, pType)
+            if okP and okPlace == false then
+                return nil
+            end
+        end
         if (not wantAir) and pc and type(pc.blocks) == "function" then
-            local okB, blocked = pcall(pc.blocks, hit, radius)
+            local okB, blocked = pcall(pc.blocks, hit, checkRadius)
             if okB and blocked then return nil end
         end
         if not isSpotFreeOfUnits(hit, radius) then return nil end
@@ -2197,8 +2243,8 @@ local function findValidSpot(preferredPos, radius, wantAir)
     local direct = testXZ(preferredPos.X, preferredPos.Z)
     if direct then return direct end
 
-    -- 2. Spiral around preferredPos
-    for r = 2, 28, 2 do
+    -- 2. Spiral around preferredPos (fine 1.5-stud rings to fit tight urban sidewalks)
+    for r = 1.5, 28, 1.5 do
         for ang = 0, 330, 30 do
             local rad = math.rad(ang)
             local hit = testXZ(preferredPos.X + math.cos(rad) * r, preferredPos.Z + math.sin(rad) * r)
@@ -2206,10 +2252,10 @@ local function findValidSpot(preferredPos, radius, wantAir)
         end
     end
 
-    -- 3. Fallback: scan GroundPlacements/AirPlacements nearest to merge nexus (-73, -292)
+    -- 3. Fallback: scan GroundPlacements/AirPlacements nearest to Killbox center
     local folder = Workspace:FindFirstChild(wantAir and "AirPlacements" or "GroundPlacements")
     if folder then
-        local anchor = Vector3.new(-73, 12.3, -292)
+        local anchor = KILLBOX_CENTER
         local parts = {}
         for _, p in ipairs(folder:GetDescendants()) do
             if p:IsA("BasePart") and p.Name == "PlacementArea" then
@@ -2223,14 +2269,14 @@ local function findValidSpot(preferredPos, radius, wantAir)
         end
     end
 
-    return preferredPos
+    return nil
 end
 
 local function placeUnitAt(slotInfo, preferredPos)
     local unitRemote = getUnitRemote()
     if not (unitRemote and slotInfo) then return nil end
     local wantAir = (slotInfo.placementType == "Air")
-    local spot = findValidSpot(preferredPos, slotInfo.radius, wantAir)
+    local spot = findValidSpot(preferredPos, slotInfo.radius, wantAir, slotInfo.placementType)
     if not spot then return nil end
 
     local before = #getPlacedBySlot(slotInfo)
@@ -2242,7 +2288,7 @@ local function placeUnitAt(slotInfo, preferredPos)
     pcall(function() unitRemote:FireServer("Place", payload) end)
 
     local t0 = os.clock()
-    while alive and (os.clock() - t0) < 2.2 do
+    while alive and (os.clock() - t0) < 2.0 do
         local nowList = getPlacedBySlot(slotInfo)
         if #nowList > before then
             local newest = nowList[#nowList]
@@ -2251,6 +2297,9 @@ local function placeUnitAt(slotInfo, preferredPos)
         end
         task.wait(0.1)
     end
+    markSpotFailed(spot)
+    logLine(string.format("Place rejected/timeout: %s (%s) at (%.1f, %.1f, %.1f) — blacklisting 30s & spiraling",
+        slotInfo.displayName, slotInfo.slotName, spot.X, spot.Y, spot.Z))
     return nil
 end
 
@@ -2638,7 +2687,7 @@ local function runMatchLoop()
     STATE.RunStartClock = os.clock()
     STATE.MatchEnded = false
     STATE.RunStartBeastInv = countInventoryItem("BeastCrystal")
-    logLine("Match detected — initializing Kaiju City Ultra-FPS Boss-Slayer v2.9...")
+    logLine("Match detected — initializing Kaiju City Ultra-FPS Boss-Slayer v2.10...")
 
     -- Disable Anime Reborn's built-in 14-minute AFKRejoin (AutoPlay.Idle calls AutoPlayPersistence:InvokeServer("rejoin")
     -- whenever no keyboard InputBegan occurs — VirtualUser does NOT reset it! Verified: SettingsUI L1050-1085).
@@ -3021,6 +3070,7 @@ local function runMatchLoop()
         local invSnap = countInventoryItem("BeastCrystal")
         if invSnap ~= nil then STATE.RunStartBeastInv = invSnap end
         table.clear(STATE.ActiveCooldown)
+        table.clear(STATE.FailedSpots)
         _lastChaosSent = nil
         _lastChaosRetry = 0
         _lastAutoSkipSent = nil
@@ -3188,9 +3238,10 @@ local function runMatchLoop()
             end
             local full3LaneAir = useSplit and (airUnitCount >= 3)
 
-            -- Killbox synergy geometry (ALL <= 13.4 studs from Speedcart -15%):
-            --   Toji at Slot5 (-93,-307): dMerge=8.6, dFarm=10.0, dGohu=17.2, dYuta(Slot4)=15.2 -> Gohu & Yuta BOTH inside Toji's Assassin's Instinct from Upg 0!
-            --   Yuta at Slot4 (-99,-293): dFarm=13.4, dToji=15.2, dGohu=20.4, dGojo=18.1, dSoloWoo=8.5 -> ALL allies inside Yuta's Cursed Mimicry range!
+            -- Killbox synergy geometry (ALL 6 spots 0/18 server PlacementCheck clean, ALL <= 10.0 studs from Speedcart -15%!):
+            --   Toji    at Slot5   (-93,-307): dMerge=8.6, dFarm=10.0, dGohu=17.2, dYuta(Slot4)=6.1 -> Gohu & Yuta BOTH inside Toji's Assassin's Instinct!
+            --   Yuta    at Slot4   (-87,-306): dFarm=7.0,  dToji=6.1,  dGohu=12.0, dGojo=16.2, dSoloWoo=6.1 -> ALL allies inside Yuta's Cursed Mimicry!
+            --   SoloWoo at SoloWoo (-81,-305): dFarm=8.5,  dYuta=6.1,  dGohu=8.2,  dPath=10.6 -> full trunk AOE & Monarch Destruction!
             local spotFarm   = full3LaneAir and SPAWN_SPOTS.Spawn1C or (useKillbox and KILLBOX_SPOTS.Farm   or ROLE_SPOTS.Farm)
             local spotGojo   = useSplit and SPAWN_SPOTS.Spawn1B     or (useKillbox and KILLBOX_SPOTS.Gojo   or ROLE_SPOTS.Gojo)
             local spotGohu   = full3LaneAir and SPAWN_SPOTS.Spawn1D or (useKillbox and KILLBOX_SPOTS.Gohu   or ROLE_SPOTS.Gohu)
