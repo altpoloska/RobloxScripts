@@ -1,81 +1,96 @@
--- ============================================================================
--- ANIME REBORN — RUINED ANT CAVE T6 PORTAL LOOPER + POLOSKAHUB WEBHOOK (v1.3)
--- Designed to run alongside your own in-game macro (ZERO unit/macro interference!)
---
--- What it does:
---   1. LOBBY: Finds your best T6_RuinedAntCavePortal (never touches T7!),
---      opens it (Only Friends by default) and starts the portal automatically.
---   2. MATCH: Leaves combat/placement/upgrades 100% to your in-game macro.
---      Optionally fires StartVoteRequest so the portal starts right away.
---   3. 3D RENDER OFF + LOW-RAM GUARD (ON BY DEFAULT, like culling_games_extreme.lua):
---      Solid black screen + Set3dRenderingEnabled(false) with silent 10-frame
---      GC-flush pulse every 8s (prevents GPU/geometry RAM leak) + AssetWarmupOff +
---      Workspace VFX/Lighting/Terrain/ViewportFrame stripper. Toggleable live in HUD!
---   4. POLOSKAHUB-STYLE DISCORD WEBHOOK: Sends a clean vertical embed on every
---      Victory (default ON) with Balances, Rewards (+total owned in [brackets] &
---      Player EXP), Units / Equipment (Beru / Shiny / T7 Portal rolls), Match stats
---      (Time, Damage, Kills, Macro, Session), spoiler-protected Player level/XP,
---      and equipped Units. Detects T7_RuinedAntCavePortal via EndGame & Inventory
---      UUID diffing with ping.
---   5. NEXT PORTAL LOOP: Votes GameFinish -> "Next", intercepts ChooseItem,
---      selects your next best T6_RuinedAntCavePortal (STRICTLY NEVER T7!),
---      and loops seamlessly. Falls back to LobbyTeleport on defeat or timeout.
---
+--!nocheck
+--!optimize 2
+--==============================================================================
+-- Anime Reborn — Ruined Ant Cave T6 Portal Looper + PoloskaHub Webhook (v3.0)
+-- Category : Farming & Portal Automation (100% In-Game Macro Compatible)
+-- Target   : PlaceId 17046374415 (Lobby) / 87213590469285 (Match)
+-- Cleanup  : getgenv()._ANT_PORTAL_T6_CLEANUP()
+-- Hotkeys  : [INS] Toggle HUD  |  [END] Unload & Restore 3D
+--==============================================================================
 -- Usage:
 --   getgenv().webhook = "https://discord.com/api/webhooks/..."
---   getgenv().discordUserId = ""          -- optional Discord User ID for <@ID> ping (empty = getgenv().ping / @everyone)
+--   getgenv().discordUserId = ""          -- optional Discord User ID for <@ID> ping
 --   getgenv().ping = "@everyone"          -- "" to disable ping (T7 / Shiny)
---   getgenv().hidePlayer = true           -- true = ||Username|| spoiler in webhook (default: true)
---   getgenv().macroName = "manual"        -- label shown in Match stats -> Macro (default: "manual")
---   getgenv().webhookOnVictory = true     -- send Discord summary on every Victory (default: true)
---   getgenv().webhookOnDefeat = false     -- also send Discord summary on Defeat
---   getgenv().webhookEveryRun = false     -- true = send on both Victory & Defeat
---   getgenv().webhookOnBeru = true        -- highlight Beru / Shiny drops
+--   getgenv().hidePlayer = true           -- true = ||Username|| spoiler in webhook
+--   getgenv().macroName = "manual"        -- label shown in Match stats -> Macro
+--   getgenv().webhookOnVictory = true
+--   getgenv().webhookOnDefeat = false
+--   getgenv().webhookEveryRun = false
+--   getgenv().webhookOnBeru = true
 --   getgenv().tier7Webhook = "..."        -- optional separate webhook URL for Tier 7 alerts
---   getgenv().disable3d = true            -- true = blackout + 3D render off + GC-flush pulse (default: true)
---   getgenv().lowRam = true               -- true = AssetWarmupOff + ViewportFrame/VFX stripper (default: follows disable3d)
---   getgenv().onlyFriends = true          -- private portal in Lobby
---   getgenv().autoStart = true            -- auto-vote start inside Match
---   getgenv().stopOnTier7 = false         -- true = pause/stop after T7 drop
---   getgenv().allowLowerTiers = false     -- true = fallback T5->T1 if 0 T6 left
---   getgenv().skipLocked = false          -- true = skip locked T6 portals
+--   getgenv().disable3d = true            -- blackout + 3D render off + GC-flush pulse
+--   getgenv().lowRam = true               -- AssetWarmupOff + ViewportFrame/VFX stripper
+--   getgenv().onlyFriends = true
+--   getgenv().autoStart = true
+--   getgenv().stopOnTier7 = false
+--   getgenv().allowLowerTiers = false     -- fallback T5->T1 if 0 T6 left
+--   getgenv().skipLocked = false
 --   getgenv().avoidChallenges = {}        -- e.g. { "DoubleHealth", "Mini Range" }
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/altpoloska/RobloxScripts/main/Anime%20Reborn/AntPortalT6.lua"))()
--- ============================================================================
+--==============================================================================
+
+local type, typeof, tonumber, tostring, pairs, ipairs, pcall =
+    type, typeof, tonumber, tostring, pairs, ipairs, pcall
+local math_min, math_max, math_floor, math_clamp, math_abs, math_random =
+    math.min, math.max, math.floor, math.clamp, math.abs, math.random
+local string_format, string_find, string_sub, string_lower, string_match, string_gsub, string_reverse =
+    string.format, string.find, string.sub, string.lower, string.match, string.gsub, string.reverse
+local table_insert, table_remove, table_clear, table_concat, table_sort =
+    table.insert, table.remove, table.clear, table.concat, table.sort
+local task_wait, task_spawn, task_defer, task_delay, os_clock, os_date =
+    task.wait, task.spawn, task.defer, task.delay, os.clock, os.date
+local Instance_new, Color3_fromRGB, UDim2_new, UDim2_fromOffset, UDim2_fromScale, UDim_new, Vector2_zero, CFrame_new =
+    Instance.new, Color3.fromRGB, UDim2.new, UDim2.fromOffset, UDim2.fromScale, UDim.new, Vector2.zero, CFrame.new
+
+local env = (type(getgenv) == "function" and getgenv()) or _G
+if type(env._ANT_PORTAL_T6_CLEANUP) == "function" then
+    pcall(env._ANT_PORTAL_T6_CLEANUP)
+end
+
+local _cloneref = (type(cloneref) == "function" and cloneref)
+    or (type(env.cloneref) == "function" and env.cloneref)
+    or function(x) return x end
+local _setid      = setthreadidentity or setidentity or env.setthreadidentity or env.setidentity
+local _gethui     = gethui or env.gethui
+local _isfile     = isfile or env.isfile
+local _readfile   = readfile or env.readfile
+local _writefile  = writefile or env.writefile
+local _appendfile = appendfile or env.appendfile
+local _destroy    = game.Destroy
+
+local function svc(name)
+    local ok, s = pcall(game.GetService, game, name)
+    return (ok and s and _cloneref(s)) or game:GetService(name)
+end
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
 
-local env = (getgenv and getgenv()) or _G
-if type(env._ANT_PORTAL_T6_CLEANUP) == "function" then
-    pcall(env._ANT_PORTAL_T6_CLEANUP)
-end
-
--- Services
-local Players           = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HttpService       = game:GetService("HttpService")
-local RunService        = game:GetService("RunService")
-local CoreGui           = game:GetService("CoreGui")
-local Lighting          = game:GetService("Lighting")
-local SoundService      = game:GetService("SoundService")
-local UserInputService  = game:GetService("UserInputService")
-local VirtualUser       = game:GetService("VirtualUser")
+local Players           = svc("Players")
+local ReplicatedStorage = svc("ReplicatedStorage")
+local Workspace         = svc("Workspace")
+local HttpService       = svc("HttpService")
+local RunService        = svc("RunService")
+local CoreGui           = svc("CoreGui")
+local Lighting          = svc("Lighting")
+local SoundService      = svc("SoundService")
+local UserInputService  = svc("UserInputService")
+local VirtualUser       = svc("VirtualUser")
 
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do
-    task.wait(0.1)
+    task_wait(0.05)
     LocalPlayer = Players.LocalPlayer
 end
 
--- ============================================================================
--- 1. CONFIGURATION & CONSTANTS (VERIFIED FROM DECOMPILED RBXL)
--- ============================================================================
+--==============================================================================
+-- 1. CONFIGURATION & CONSTANTS (VERIFIED FROM DECOMPILED RBXL & MCP v7525)
+--==============================================================================
 local PLACE_IDS = {
-    LOBBY         = 17046374415,
-    LOBBY_TEST    = 87542414930759,
-    MATCH         = 87213590469285,
+    LOBBY      = 17046374415,
+    LOBBY_TEST = 87542414930759,
+    MATCH      = 87213590469285,
 }
 
 local TARGET_T6_NAME = "T6_RuinedAntCavePortal"
@@ -99,9 +114,34 @@ local CHALLENGE_PENALTY = {
     ["Traits Disabled"]     = 60,
 }
 
+local TRAIT_DISPLAY_MAP = {
+    ["Miracle A"] = "Miracle I",
+    ["Miracle B"] = "Miracle II",
+    ["Miracle C"] = "Miracle III",
+    ["Miracle D"] = "Miracle IV",
+    ["Agile1"]    = "Agile I",
+    ["Agile2"]    = "Agile II",
+    ["Agile3"]    = "Agile III",
+    ["Sniper1"]   = "Sniper I",
+    ["Sniper2"]   = "Sniper II",
+    ["Sniper3"]   = "Sniper III",
+    ["Warrior1"]  = "Warrior I",
+    ["Warrior2"]  = "Warrior II",
+    ["Warrior3"]  = "Warrior III",
+}
+
+local function extractTraitDisplay(rec)
+    if type(rec) ~= "table" then return nil end
+    local raw = (type(rec.Traits) == "table" and rec.Traits[1])
+        or (type(rec.Trait) == "string" and rec.Trait)
+        or nil
+    if type(raw) ~= "string" or raw == "" then return nil end
+    return TRAIT_DISPLAY_MAP[raw] or raw
+end
+
 local function readBoolOpt(names, defaultVal)
-    for _, k in ipairs(names) do
-        local v = env[k]
+    for i = 1, #names do
+        local v = env[names[i]]
         if type(v) == "boolean" then
             return v
         end
@@ -110,8 +150,8 @@ local function readBoolOpt(names, defaultVal)
 end
 
 local function readNumOpt(names, defaultVal)
-    for _, k in ipairs(names) do
-        local v = tonumber(env[k])
+    for i = 1, #names do
+        local v = tonumber(env[names[i]])
         if v then
             return v
         end
@@ -151,86 +191,152 @@ local CONFIG = {
     LogFileName       = "ant_portal_t6_log.txt",
 }
 
--- Early kill-switch before AssetWarmup starts preloading heavy kits/models
 if CONFIG.LowRamMode then
-    pcall(function()
-        ReplicatedStorage:SetAttribute("AssetWarmupOff", true)
-    end)
+    pcall(ReplicatedStorage.SetAttribute, ReplicatedStorage, "AssetWarmupOff", true)
 end
 
--- ============================================================================
--- 2. LIFECYCLE, CLEANUP & HELPERS
--- ============================================================================
+--==============================================================================
+-- 2. LIFECYCLE, CLEANUP, O(1) LOGGING & IDENTITY-2 PROFILE HELPERS
+--==============================================================================
 local alive = true
 local connections = {}
 local hudGui = nil
 local blackoutGui = nil
 local hudRefs = {}
 
+local _uiCache = setmetatable({}, { __mode = "k" })
+local function setProp(inst, prop, val)
+    local c = _uiCache[inst]
+    if not c then
+        c = {}
+        _uiCache[inst] = c
+    end
+    if c[prop] ~= val then
+        c[prop] = val
+        inst[prop] = val
+    end
+end
+
 local function trackConn(conn)
     if conn then
-        table.insert(connections, conn)
+        table_insert(connections, conn)
     end
     return conn
 end
 
 local function cleanup()
+    if not alive then return end
     alive = false
-    for _, c in ipairs(connections) do
-        pcall(function() c:Disconnect() end)
+    for i = 1, #connections do
+        pcall(connections[i].Disconnect, connections[i])
     end
-    table.clear(connections)
+    table_clear(connections)
     if hudGui then
-        pcall(function() hudGui:Destroy() end)
+        pcall(_destroy, hudGui)
         hudGui = nil
     end
     if blackoutGui then
-        pcall(function() blackoutGui:Destroy() end)
+        pcall(_destroy, blackoutGui)
         blackoutGui = nil
     end
-    pcall(function() RunService:Set3dRenderingEnabled(true) end)
+    pcall(RunService.Set3dRenderingEnabled, RunService, true)
+    env._ANT_PORTAL_T6_CLEANUP = nil
 end
 env._ANT_PORTAL_T6_CLEANUP = cleanup
 
+-- Bounded O(1) append-first logger (eliminates O(N^2) full-file read+rewrite!)
+local logRing = {}
+local logFileInitialized = false
+local logFlushPending = false
+
 local function logLine(msg)
-    local out = string.format("[%s] [AntT6] %s", os.date("%H:%M:%S"), tostring(msg))
+    local out = string_format("[%s] [AntT6] %s", os_date("%H:%M:%S"), tostring(msg))
     print(out)
-    if CONFIG.LogToFile then
-        local line = out .. "\n"
-        local exists = false
-        if isfile then
-            local okEx, res = pcall(isfile, CONFIG.LogFileName)
-            exists = (okEx and res == true)
-        end
-        if (not exists) and writefile then
-            pcall(writefile, CONFIG.LogFileName, line)
-        elseif appendfile then
-            local okApp = pcall(appendfile, CONFIG.LogFileName, line)
-            if (not okApp) and readfile and writefile then
-                local okRd, prev = pcall(readfile, CONFIG.LogFileName)
-                pcall(writefile, CONFIG.LogFileName, (okRd and type(prev) == "string" and prev or "") .. line)
+    if not CONFIG.LogToFile then return end
+
+    local line = out .. "\n"
+    if type(_appendfile) == "function" then
+        if not logFileInitialized and type(_isfile) == "function" and type(_writefile) == "function" then
+            local okEx, ex = pcall(_isfile, CONFIG.LogFileName)
+            if not (okEx and ex) then
+                pcall(_writefile, CONFIG.LogFileName, line)
+                logFileInitialized = true
+                return
             end
-        elseif readfile and writefile then
-            local okRd, prev = pcall(readfile, CONFIG.LogFileName)
-            pcall(writefile, CONFIG.LogFileName, (okRd and type(prev) == "string" and prev or "") .. line)
+            logFileInitialized = true
+        end
+        if pcall(_appendfile, CONFIG.LogFileName, line) then
+            return
+        end
+    end
+
+    if type(_writefile) == "function" then
+        table_insert(logRing, out)
+        if #logRing > 250 then
+            table_remove(logRing, 1)
+        end
+        if not logFlushPending then
+            logFlushPending = true
+            task_delay(2.0, function()
+                logFlushPending = false
+                if #logRing > 0 then
+                    pcall(_writefile, CONFIG.LogFileName, table_concat(logRing, "\n") .. "\n")
+                end
+            end)
         end
     end
 end
 
+-- Zero-poll coroutine identity-2 execution helper
+local function isolatedCall(fn, a1, a2)
+    local caller = coroutine.running()
+    local finished = false
+    local okRes, valRes = false, nil
+    task_spawn(function()
+        if type(_setid) == "function" then pcall(_setid, 2) end
+        local ok, res = pcall(fn, a1, a2)
+        if not finished then
+            finished = true
+            okRes, valRes = ok, res
+            if coroutine.status(caller) == "suspended" then
+                task_spawn(caller)
+            end
+        end
+    end)
+    if not finished then
+        task_delay(12, function()
+            if not finished then
+                finished = true
+                if coroutine.status(caller) == "suspended" then
+                    task_spawn(caller)
+                end
+            end
+        end)
+        coroutine.yield()
+    end
+    return okRes, valRes
+end
+
+local modCache = {}
 local function safeRequire(inst)
     if not inst then return nil end
-    local ok, mod = pcall(require, inst)
-    if ok then return mod end
+    local cached = modCache[inst]
+    if cached ~= nil then return cached end
+    local ok, mod = isolatedCall(require, inst)
+    if ok and mod ~= nil then
+        modCache[inst] = mod
+        return mod
+    end
     return nil
 end
 
 local function fmtInt(n)
-    local num = math.floor(tonumber(n) or 0)
+    local num = math_floor(tonumber(n) or 0)
     local sign = num < 0 and "-" or ""
-    local s = tostring(math.abs(num))
-    local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-    if out:sub(1, 1) == "," then
-        out = out:sub(2)
+    local s = tostring(math_abs(num))
+    local out = string_reverse(string_gsub(string_reverse(s), "(%d%d%d)", "%1,"))
+    if string_sub(out, 1, 1) == "," then
+        out = string_sub(out, 2)
     end
     return sign .. out
 end
@@ -239,71 +345,86 @@ local function truncateField(value, limit)
     local s = tostring(value or "")
     local maxLen = tonumber(limit) or 1024
     if #s <= maxLen then return s end
-    return s:sub(1, math.max(1, maxLen - 3)) .. "..."
+    return string_sub(s, 1, math_max(1, maxLen - 3)) .. "..."
 end
 
 local function fmtDuration(sec)
-    local s = math.max(0, math.floor(tonumber(sec) or 0))
-    local m = math.floor(s / 60)
-    return string.format("%d:%02d", m, s % 60)
+    local s = math_max(0, math_floor(tonumber(sec) or 0))
+    return string_format("%d:%02d", math_floor(s / 60), s % 60)
 end
 
+local cachedProfile = nil
 local function getLocalProfile()
+    if cachedProfile and type(cachedProfile.Profile) == "table" and type(cachedProfile.Profile.Data) == "table" then
+        return cachedProfile
+    end
+    -- Guard Lobby Preloader readiness to avoid identity-8 72% hang in autoexec
+    if game.PlaceId == PLACE_IDS.LOBBY
+        and LocalPlayer:GetAttribute("Startup_ClientProfileReadySeconds") == nil
+        and ReplicatedStorage:FindFirstChild("__PROFILE_SNAPSHOT_V2") == nil then
+        return nil
+    end
     local libs = ReplicatedStorage:FindFirstChild("Libs")
-    local dataClient = safeRequire(libs and libs:FindFirstChild("DataAccessAPIClient"))
-    if not (dataClient and type(dataClient.GetAPI) == "function") then return nil end
-    local okApi, api = pcall(function() return dataClient:GetAPI() end)
-    if not (okApi and api and type(api.GetLocalProfileClass) == "function") then return nil end
-    local okProf, prof = pcall(function() return api:GetLocalProfileClass() end)
-    if okProf and prof and type(prof.GetField) == "function" then
+    local apiMod = libs and libs:FindFirstChild("DataAccessAPIClient")
+    if not apiMod then return nil end
+    local ok, prof = isolatedCall(function()
+        local dc = require(apiMod)
+        local api = dc and dc:GetAPI()
+        return api and api:GetLocalProfileClass() or nil
+    end)
+    if ok and prof and type(prof.GetField) == "function" then
+        cachedProfile = prof
         return prof
     end
     return nil
 end
 
-local function waitForProfileAndItems(timeoutSec)
-    local deadline = os.clock() + (timeoutSec or 25)
-    while alive and os.clock() < deadline do
-        local prof = getLocalProfile()
-        if prof then
-            local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-            if okI and type(inv) == "table" and type(inv.Items) == "table" then
-                return prof, inv
-            end
-        end
-        task.wait(0.25)
+local function getRawData(prof)
+    prof = prof or getLocalProfile()
+    local p = prof and prof.Profile
+    if type(p) == "table" and type(p.Data) == "table" then
+        return p.Data
     end
-    local prof = getLocalProfile()
-    if prof then
-        local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-        if okI and type(inv) == "table" then
-            return prof, inv
-        end
-    end
-    return prof, nil
+    return nil
 end
 
--- Anti-AFK (prevents 20-min Roblox idle kick)
+local function waitForProfileAndItems(timeoutSec)
+    local deadline = os_clock() + (timeoutSec or 25)
+    while alive and os_clock() < deadline do
+        local prof = getLocalProfile()
+        local d = getRawData(prof)
+        local inv = d and d.Inventory
+        if type(inv) == "table" and type(inv.Items) == "table" then
+            return prof, inv
+        end
+        task_wait(0.2)
+    end
+    local prof = getLocalProfile()
+    local d = getRawData(prof)
+    return prof, d and d.Inventory or nil
+end
+
+-- Anti-AFK
 trackConn(LocalPlayer.Idled:Connect(function()
     if not alive then return end
     pcall(function()
         VirtualUser:CaptureController()
-        VirtualUser:ClickButton2(Vector2.new())
+        VirtualUser:ClickButton2(Vector2_zero)
     end)
 end))
 
--- ============================================================================
+--==============================================================================
 -- 3. DISCORD WEBHOOK SENDER (CROSS-EXECUTOR + 429 RETRY)
--- ============================================================================
+--==============================================================================
 local function getWebhookUrl(preferTier7)
-    local g = (getgenv and getgenv()) or _G
+    local g = (type(getgenv) == "function" and getgenv()) or _G
     if type(g) ~= "table" then return nil end
     local keys = preferTier7
         and { "tier7Webhook", "Tier7Webhook", "t7Webhook", "webhook", "Webhook", "WEBHOOK" }
         or { "webhook", "Webhook", "WEBHOOK", "tier7Webhook", "Tier7Webhook", "t7Webhook" }
-    for _, k in ipairs(keys) do
-        local url = g[k]
-        if type(url) == "string" and string.match(url, "^https?://") then
+    for i = 1, #keys do
+        local url = g[keys[i]]
+        if type(url) == "string" and string_match(url, "^https?://") then
             return url
         end
     end
@@ -311,10 +432,10 @@ local function getWebhookUrl(preferTier7)
 end
 
 local function getPingText()
-    local g = (getgenv and getgenv()) or _G
+    local g = (type(getgenv) == "function" and getgenv()) or _G
     local uidRaw = g and (g.discordUserId or g.DiscordUserId or g.webhookDiscordUserId)
     if type(uidRaw) == "string" or type(uidRaw) == "number" then
-        local uid = tostring(uidRaw):match("(%d+)")
+        local uid = string_match(tostring(uidRaw), "(%d+)")
         if uid and #uid >= 15 then
             return "<@" .. uid .. ">", { users = { uid } }
         end
@@ -324,9 +445,9 @@ local function getPingText()
         return "@everyone", { parse = { "everyone" } }
     end
     if type(p) == "string" then
-        local trimmed = p:match("^%s*(.-)%s*$") or ""
+        local trimmed = string_match(p, "^%s*(.-)%s*$") or ""
         if trimmed == "" then return "", nil end
-        local uid = trimmed:match("^<@!?([0-9]+)>$")
+        local uid = string_match(trimmed, "^<@!?([0-9]+)>$")
         if uid then
             return "<@" .. uid .. ">", { users = { uid } }
         end
@@ -358,7 +479,7 @@ local function sendDiscordWebhookSync(embed, contentText, preferTier7, allowedMe
 
     local payload = {
         username = "PoloskaHub",
-        embeds = { embed },
+        embeds   = { embed },
     }
     if type(contentText) == "string" and contentText ~= "" then
         payload.content = contentText
@@ -372,13 +493,13 @@ local function sendDiscordWebhookSync(embed, contentText, preferTier7, allowedMe
         return false, "encode_err"
     end
 
-    local maxRetries = 2
+    local maxRetries = 3
     for attempt = 0, maxRetries do
         local okReq, res = pcall(reqFn, {
-            Url = url,
-            Method = "POST",
+            Url     = url,
+            Method  = "POST",
             Headers = { ["Content-Type"] = "application/json" },
-            Body = body,
+            Body    = body,
         })
         if not okReq then
             logLine("Webhook error: " .. tostring(res))
@@ -396,21 +517,21 @@ local function sendDiscordWebhookSync(embed, contentText, preferTier7, allowedMe
                 end
                 if not retryAfter and type(res.Headers) == "table" then
                     for hk, hv in pairs(res.Headers) do
-                        if type(hk) == "string" and string.lower(hk) == "retry-after" then
+                        if type(hk) == "string" and string_lower(hk) == "retry-after" then
                             retryAfter = tonumber(hv)
                             break
                         end
                     end
                 end
-                local waitSec = math.clamp(retryAfter or 1.5, 0.5, 15.0) + (0.15 + math.random() * 0.45)
-                logLine(string.format("Webhook HTTP 429 -> retrying in %.2fs (%d/%d)", waitSec, attempt + 1, maxRetries))
-                task.wait(waitSec)
+                local waitSec = math_clamp(retryAfter or 1.5, 0.5, 15.0) + (0.15 + math_random() * 0.45)
+                logLine(string_format("Webhook HTTP 429 -> retrying in %.2fs (%d/%d)", waitSec, attempt + 1, maxRetries))
+                task_wait(waitSec)
             else
                 logLine("Webhook HTTP 429 after retries")
                 return false, "429"
             end
         elseif statusCode and (statusCode < 200 or statusCode >= 300) then
-            logLine(string.format("Webhook HTTP %d: %s", statusCode, tostring(res.Body or "")))
+            logLine(string_format("Webhook HTTP %d: %s", statusCode, tostring(res.Body or "")))
             return false, "http_" .. tostring(statusCode)
         else
             return true, "ok"
@@ -419,13 +540,9 @@ local function sendDiscordWebhookSync(embed, contentText, preferTier7, allowedMe
     return false, "failed"
 end
 
--- ============================================================================
--- 4. LOW-RAM GUARD & 3D RENDER OFF + GC-FLUSH PULSE (MATCHING culling_games_extreme.lua)
--- ============================================================================
--- Permanent Set3dRenderingEnabled(false) starves Roblox's incremental GPU/geometry GC
--- and leaks RAM over waves. Solution: blackout cover + Set3dRenderingEnabled(false)
--- with a silent ~10-frame GC flush pulse every ~8s behind the black cover, plus
--- AssetWarmupOff, ViewportFrame hiding, and non-destructive Workspace visual stripping.
+--==============================================================================
+-- 4. LOW-RAM GUARD & 3D RENDER OFF + GC-FLUSH PULSE
+--==============================================================================
 local lowRamStarted = false
 local gcPulseStarted = false
 
@@ -442,7 +559,7 @@ local STRIP_CLASS_SET = {
 }
 
 local function stripWorkspaceVisual(inst)
-    if not inst or not inst.Parent then return end
+    if not (inst and inst.Parent) then return end
     local cls = inst.ClassName
     if cls == "ParticleEmitter" then
         inst.Enabled = false
@@ -455,7 +572,7 @@ local function stripWorkspaceVisual(inst)
         inst.Texture = ""
         inst.Transparency = 1
     elseif cls == "SurfaceAppearance" then
-        task.defer(pcall, inst.Destroy, inst)
+        task_defer(pcall, _destroy, inst)
     elseif cls == "MeshPart" then
         inst.TextureID = ""
         inst.CastShadow = false
@@ -475,34 +592,30 @@ local function stripWorkspaceVisual(inst)
     end
 end
 
-local function stripGuiViewport(inst)
-    if inst and inst:IsA("ViewportFrame") then
-        inst.Visible = false
-    end
-end
-
 local function startLowRamGuard()
     if lowRamStarted or not CONFIG.LowRamMode then return end
     lowRamStarted = true
-    pcall(function() ReplicatedStorage:SetAttribute("AssetWarmupOff", true) end)
+    pcall(ReplicatedStorage.SetAttribute, ReplicatedStorage, "AssetWarmupOff", true)
     pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
     pcall(function()
         Lighting.GlobalShadows = false
         Lighting.FogEnd = 9e9
         Lighting.EnvironmentDiffuseScale = 0
         Lighting.EnvironmentSpecularScale = 0
-        for _, ch in ipairs(Lighting:GetChildren()) do
+        local children = Lighting:GetChildren()
+        for i = 1, #children do
+            local ch = children[i]
             if ch:IsA("PostEffect") then
                 ch.Enabled = false
-            elseif ch:IsA("Atmosphere") then
+            elseif ch.ClassName == "Atmosphere" then
                 ch.Density = 0
-            elseif ch:IsA("Sky") then
-                pcall(ch.Destroy, ch)
+            elseif ch.ClassName == "Sky" then
+                pcall(_destroy, ch)
             end
         end
     end)
     pcall(function()
-        local terrain = workspace:FindFirstChildOfClass("Terrain")
+        local terrain = Workspace:FindFirstChildOfClass("Terrain")
         if terrain then
             terrain.WaterWaveSize = 0
             terrain.WaterWaveSpeed = 0
@@ -512,14 +625,16 @@ local function startLowRamGuard()
         end
     end)
     pcall(function()
-        for _, d in ipairs(SoundService:GetDescendants()) do
-            if d:IsA("Sound") then
+        local sounds = SoundService:GetDescendants()
+        for i = 1, #sounds do
+            local d = sounds[i]
+            if d.ClassName == "Sound" then
                 d.Volume = 0
                 pcall(d.Stop, d)
             end
         end
     end)
-    trackConn(workspace.DescendantAdded:Connect(function(inst)
+    trackConn(Workspace.DescendantAdded:Connect(function(inst)
         if CONFIG.LowRamMode and STRIP_CLASS_SET[inst.ClassName] then
             pcall(stripWorkspaceVisual, inst)
         end
@@ -527,29 +642,44 @@ local function startLowRamGuard()
     local pgui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
     if pgui then
         trackConn(pgui.DescendantAdded:Connect(function(inst)
-            if CONFIG.LowRamMode and inst:IsA("ViewportFrame") then
+            if CONFIG.LowRamMode and inst.ClassName == "ViewportFrame" then
                 inst.Visible = false
             end
         end))
-        task.spawn(function()
-            for _, d in ipairs(pgui:GetDescendants()) do
+        task_spawn(function()
+            local desc = pgui:GetDescendants()
+            for i = 1, #desc do
                 if not alive then break end
-                pcall(stripGuiViewport, d)
+                local d = desc[i]
+                if d.ClassName == "ViewportFrame" then
+                    d.Visible = false
+                end
             end
         end)
     end
-    task.spawn(function()
-        local list = workspace:GetDescendants()
+    task_spawn(function()
+        local list = Workspace:GetDescendants()
         for i = 1, #list do
             if not alive then break end
-            if STRIP_CLASS_SET[list[i].ClassName] then
-                pcall(stripWorkspaceVisual, list[i])
+            local inst = list[i]
+            if STRIP_CLASS_SET[inst.ClassName] then
+                pcall(stripWorkspaceVisual, inst)
             end
-            if (i % 400) == 0 then
-                task.wait()
+            if (i % 500) == 0 then
+                task_wait()
             end
         end
     end)
+end
+
+local function resolveGuiParent()
+    if type(_gethui) == "function" then
+        local ok, h = pcall(_gethui)
+        if ok and typeof(h) == "Instance" then return h end
+    end
+    local okC, cg = pcall(function() return CoreGui.Name and CoreGui end)
+    if okC and cg then return cg end
+    return LocalPlayer:WaitForChild("PlayerGui", 10)
 end
 
 local function setBlackoutVisible(show)
@@ -557,18 +687,19 @@ local function setBlackoutVisible(show)
         if not (blackoutGui and blackoutGui.Parent) then
             local pgui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 5)
             if pgui then
-                local bg = Instance.new("ScreenGui")
+                local bg = Instance_new("ScreenGui")
                 bg.Name = "AntPortalT6Blackout"
                 bg.ResetOnSpawn = false
                 bg.IgnoreGuiInset = true
                 bg.DisplayOrder = 9998
+                bg:SetAttribute("_AR_PROTECTED_GUI", true)
                 bg.Parent = pgui
 
-                local f = Instance.new("Frame")
+                local f = Instance_new("Frame")
                 f.Name = "Cover"
-                f.Size = UDim2.fromScale(1, 1)
-                f.Position = UDim2.fromScale(0, 0)
-                f.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
+                f.Size = UDim2_fromScale(1, 1)
+                f.Position = UDim2_fromScale(0, 0)
+                f.BackgroundColor3 = Color3_fromRGB(8, 10, 15)
                 f.BackgroundTransparency = 0
                 f.BorderSizePixel = 0
                 f.Active = false
@@ -585,23 +716,21 @@ end
 local function start3dGcPulseLoop()
     if gcPulseStarted then return end
     gcPulseStarted = true
-    task.spawn(function()
+    task_spawn(function()
         while alive do
             if CONFIG.Disable3DRender then
                 setBlackoutVisible(true)
-                pcall(function() RunService:Set3dRenderingEnabled(false) end)
-                local offEnd = os.clock() + math.max(2.0, CONFIG.GcPulseOffSeconds)
-                while alive and CONFIG.Disable3DRender and os.clock() < offEnd do
-                    task.wait(0.25)
+                pcall(RunService.Set3dRenderingEnabled, RunService, false)
+                local offEnd = os_clock() + math_max(2.0, CONFIG.GcPulseOffSeconds)
+                while alive and CONFIG.Disable3DRender and os_clock() < offEnd do
+                    task_wait(0.25)
                 end
                 if alive and CONFIG.Disable3DRender then
-                    -- Silent 3D GC flush pulse behind blackout screen: lets Roblox execute incremental
-                    -- texture/geometry/material GC and flush OpenGL deferred-release buffers with ZERO flicker!
-                    pcall(function() RunService:Set3dRenderingEnabled(true) end)
-                    local maxFrames = math.max(4, math.floor(CONFIG.GcPulseFrames))
-                    local deadline = os.clock() + 1.5
+                    pcall(RunService.Set3dRenderingEnabled, RunService, true)
+                    local maxFrames = math_max(4, math_floor(CONFIG.GcPulseFrames))
+                    local deadline = os_clock() + 1.5
                     for _ = 1, maxFrames do
-                        if not (alive and CONFIG.Disable3DRender) or os.clock() >= deadline then
+                        if not (alive and CONFIG.Disable3DRender) or os_clock() >= deadline then
                             break
                         end
                         RunService.RenderStepped:Wait()
@@ -609,16 +738,16 @@ local function start3dGcPulseLoop()
                 end
             else
                 setBlackoutVisible(false)
-                pcall(function() RunService:Set3dRenderingEnabled(true) end)
-                task.wait(0.35)
+                pcall(RunService.Set3dRenderingEnabled, RunService, true)
+                task_wait(0.35)
             end
         end
     end)
 end
 
--- ============================================================================
+--==============================================================================
 -- 5. PORTAL INVENTORY INSPECTOR, SCORER & TIER 7 DIFF TRACKER
--- ============================================================================
+--==============================================================================
 local knownT7Uuids = {}
 local t7SnapshotReady = false
 local sessionT7Drops = 0
@@ -638,14 +767,14 @@ local function formatPortalExtra(extra)
     if type(extra.ForcedElements) == "table" then
         local br = extra.ForcedElements[buff]
         if type(br) == "table" and br.Min and br.Max then
-            buffRange = string.format(" (+%s..+%s%%)", tostring(br.Min), tostring(br.Max))
+            buffRange = string_format(" (+%s..+%s%%)", tostring(br.Min), tostring(br.Max))
         end
         local dr = extra.ForcedElements[debuff]
         if type(dr) == "table" and dr.Min and dr.Max then
-            debuffRange = string.format(" (%s..%s%%)", tostring(dr.Min), tostring(dr.Max))
+            debuffRange = string_format(" (%s..%s%%)", tostring(dr.Min), tostring(dr.Max))
         end
     end
-    return string.format("Challenge: **%s** | Buff: **%s**%s | Debuff: **%s**%s", ch, buff, buffRange, debuff, debuffRange)
+    return string_format("Challenge: **%s** | Buff: **%s**%s | Debuff: **%s**%s", ch, buff, buffRange, debuff, debuffRange)
 end
 
 local function validateFilterTable(itemTbl, filterTbl)
@@ -672,9 +801,9 @@ local function getAvoidChallengeSet()
     if type(list) == "table" then
         for k, v in pairs(list) do
             if type(k) == "string" and v == true then
-                set[string.lower(k)] = true
+                set[string_lower(k)] = true
             elseif type(v) == "string" then
-                set[string.lower(v)] = true
+                set[string_lower(v)] = true
             end
         end
     end
@@ -683,12 +812,13 @@ end
 
 local function getEquippedElements(prof)
     local elemWeights = {}
-    if not prof then return elemWeights end
+    local d = getRawData(prof)
+    if not d then return elemWeights end
     local libs = ReplicatedStorage:FindFirstChild("Libs")
     local regApi = safeRequire(libs and libs:FindFirstChild("RegistryAPI"))
     local unitsReg = type(regApi) == "table" and type(regApi.registry) == "table" and regApi.registry.Units or nil
-    local okSb, sb = pcall(function() return prof:GetField("Slotbar") end)
-    if not (okSb and type(sb) == "table" and type(unitsReg) == "table") then
+    local sb = d.Slotbar
+    if not (type(sb) == "table" and type(unitsReg) == "table") then
         return elemWeights
     end
     for slotIdx = 1, 6 do
@@ -705,16 +835,15 @@ local function getEquippedElements(prof)
 end
 
 local function getInventoryPortalCounts(prof)
-    prof = prof or getLocalProfile()
-    if not prof then return 0, 0, nil end
-    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-    if not (okI and type(inv) == "table" and type(inv.Items) == "table") then
+    local d = getRawData(prof)
+    local inv = d and d.Inventory
+    if not (type(inv) == "table" and type(inv.Items) == "table") then
         return 0, 0, nil
     end
     local t6Count, t7Count = 0, 0
     for _, it in pairs(inv.Items) do
         if type(it) == "table" and type(it.Name) == "string" then
-            local cnt = math.max(1, tonumber(it.Count) or 1)
+            local cnt = math_max(1, tonumber(it.Count) or 1)
             if it.Name == TARGET_T6_NAME then
                 t6Count = t6Count + cnt
             elseif it.Name == TARGET_T7_NAME then
@@ -726,13 +855,12 @@ local function getInventoryPortalCounts(prof)
 end
 
 local function initT7Snapshot(prof)
-    prof = prof or getLocalProfile()
-    if not prof then return false end
-    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-    if not (okI and type(inv) == "table" and type(inv.Items) == "table") then
+    local d = getRawData(prof)
+    local inv = d and d.Inventory
+    if not (type(inv) == "table" and type(inv.Items) == "table") then
         return false
     end
-    table.clear(knownT7Uuids)
+    table_clear(knownT7Uuids)
     local cnt = 0
     for uuid, it in pairs(inv.Items) do
         if type(it) == "table" and it.Name == TARGET_T7_NAME then
@@ -741,15 +869,14 @@ local function initT7Snapshot(prof)
         end
     end
     t7SnapshotReady = true
-    logLine(string.format("T7 snapshot ready: %d existing T7_RuinedAntCavePortal(s) recorded", cnt))
+    logLine(string_format("T7 snapshot ready: %d existing T7_RuinedAntCavePortal(s) recorded", cnt))
     return true
 end
 
 local function scanNewT7Portals(prof)
-    prof = prof or getLocalProfile()
-    if not prof then return {}, 0, 0 end
-    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-    if not (okI and type(inv) == "table" and type(inv.Items) == "table") then
+    local d = getRawData(prof)
+    local inv = d and d.Inventory
+    if not (type(inv) == "table" and type(inv.Items) == "table") then
         return {}, 0, 0
     end
     if not t7SnapshotReady then
@@ -762,14 +889,14 @@ local function scanNewT7Portals(prof)
     for uuid, it in pairs(inv.Items) do
         if type(it) == "table" and type(it.Name) == "string" then
             if it.Name == TARGET_T6_NAME then
-                t6Count = t6Count + math.max(1, tonumber(it.Count) or 1)
+                t6Count = t6Count + math_max(1, tonumber(it.Count) or 1)
             elseif it.Name == TARGET_T7_NAME then
-                t7Count = t7Count + math.max(1, tonumber(it.Count) or 1)
+                t7Count = t7Count + math_max(1, tonumber(it.Count) or 1)
                 if not knownT7Uuids[uuid] then
                     knownT7Uuids[uuid] = true
-                    table.insert(newList, {
-                        uuid = uuid,
-                        item = it,
+                    table_insert(newList, {
+                        uuid  = uuid,
+                        item  = it,
                         extra = type(it.ExtraData) == "table" and it.ExtraData or {},
                     })
                 end
@@ -781,10 +908,9 @@ end
 
 -- Picks the best T6 portal UUID (STRICTLY NEVER picks T7_RuinedAntCavePortal!)
 local function pickBestPortalUUID(prof, filterTbl)
-    prof = prof or getLocalProfile()
-    if not prof then return nil, nil, 0 end
-    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-    if not (okI and type(inv) == "table" and type(inv.Items) == "table") then
+    local d = getRawData(prof)
+    local inv = d and d.Inventory
+    if not (type(inv) == "table" and type(inv.Items) == "table") then
         return nil, nil, 0
     end
 
@@ -808,13 +934,10 @@ local function pickBestPortalUUID(prof, filterTbl)
                 if okCount and okLock and okFilter then
                     local extra = type(it.ExtraData) == "table" and it.ExtraData or {}
                     local ch = tostring(extra.Challenge or "None")
-                    local isAvoided = avoidSet[string.lower(ch)] == true
+                    local isAvoided = avoidSet[string_lower(ch)] == true
                     if (not respectAvoid) or (not isAvoided) then
-                        local score = 100
-                        score = score - (CHALLENGE_PENALTY[ch] or 15)
-                        if isAvoided then
-                            score = score - 500
-                        end
+                        local score = 100 - (CHALLENGE_PENALTY[ch] or 15)
+                        if isAvoided then score = score - 500 end
                         if type(extra.Buff) == "string" and (eqElems[extra.Buff] or 0) > 0 then
                             score = score + 20 * eqElems[extra.Buff]
                         end
@@ -822,47 +945,38 @@ local function pickBestPortalUUID(prof, filterTbl)
                             score = score - 25 * eqElems[extra.Debuff]
                         end
                         if it.Locked == true then
-                            score = score - 12 -- prefer unlocked T6 first
+                            score = score - 12
                         end
-                        table.insert(candidates, {
-                            uuid = uuid,
-                            item = it,
+                        table_insert(candidates, {
+                            uuid  = uuid,
+                            item  = it,
                             extra = extra,
                             score = score,
-                            name = targetItemName,
+                            name  = targetItemName,
                         })
                     end
                 end
             end
         end
         if #candidates == 0 then return nil, 0 end
-        table.sort(candidates, function(a, b)
+        table_sort(candidates, function(a, b)
             if a.score ~= b.score then return a.score > b.score end
             return tostring(a.uuid) < tostring(b.uuid)
         end)
         return candidates[1], #candidates
     end
 
-    -- 1. Primary target: T6_RuinedAntCavePortal (prefer non-avoided challenges first)
     local best, count = findInTier(TARGET_T6_NAME, true)
-    if best then
-        return best.uuid, best, count
-    end
+    if best then return best.uuid, best, count end
     best, count = findInTier(TARGET_T6_NAME, false)
-    if best then
-        return best.uuid, best, count
-    end
+    if best then return best.uuid, best, count end
 
-    -- 2. Optional fallback: T5 -> T1 ONLY if user explicitly enabled allowLowerTiers
     if CONFIG.AllowLowerTiers then
-        for _, tierName in ipairs(LOWER_TIER_ORDER) do
+        for i = 1, #LOWER_TIER_ORDER do
+            local tierName = LOWER_TIER_ORDER[i]
             best, count = findInTier(tierName, true)
-            if not best then
-                best, count = findInTier(tierName, false)
-            end
-            if best then
-                return best.uuid, best, count
-            end
+            if not best then best, count = findInTier(tierName, false) end
+            if best then return best.uuid, best, count end
         end
     end
 
@@ -870,21 +984,20 @@ local function pickBestPortalUUID(prof, filterTbl)
 end
 
 local function getOwnedCounts(prof)
-    prof = prof or getLocalProfile()
+    local d = getRawData(prof)
     local curMap, itemMap = {}, {}
-    if not prof then return curMap, itemMap end
-    local okC, cur = pcall(function() return prof:GetField("Currencies") end)
-    if okC and type(cur) == "table" then
-        for k, v in pairs(cur) do
+    if not d then return curMap, itemMap end
+    if type(d.Currencies) == "table" then
+        for k, v in pairs(d.Currencies) do
             local n = tonumber(v)
             if n then curMap[tostring(k)] = n end
         end
     end
-    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-    if okI and type(inv) == "table" and type(inv.Items) == "table" then
+    local inv = d.Inventory
+    if type(inv) == "table" and type(inv.Items) == "table" then
         for _, it in pairs(inv.Items) do
             if type(it) == "table" and type(it.Name) == "string" then
-                itemMap[it.Name] = (itemMap[it.Name] or 0) + math.max(1, tonumber(it.Count) or 1)
+                itemMap[it.Name] = (itemMap[it.Name] or 0) + math_max(1, tonumber(it.Count) or 1)
             end
         end
     end
@@ -896,52 +1009,47 @@ local function buildBalancesText(prof)
     local lines = {}
     local t7Count = itemMap[TARGET_T7_NAME] or 0
     local t6Count = itemMap[TARGET_T6_NAME] or 0
-    table.insert(lines, "T7 Portal: " .. fmtInt(t7Count))
-    table.insert(lines, "T6 Portal: " .. fmtInt(t6Count))
+    table_insert(lines, "T7 Portal: " .. fmtInt(t7Count))
+    table_insert(lines, "T6 Portal: " .. fmtInt(t6Count))
     if curMap.Gems ~= nil then
-        table.insert(lines, "Gems: " .. fmtInt(curMap.Gems))
+        table_insert(lines, "Gems: " .. fmtInt(curMap.Gems))
     end
     if curMap.Gold ~= nil then
-        table.insert(lines, "Gold: " .. fmtInt(curMap.Gold))
+        table_insert(lines, "Gold: " .. fmtInt(curMap.Gold))
     end
     local traitCrystals = itemMap.TraitCrystal or itemMap["Trait Crystal"]
     if traitCrystals and traitCrystals > 0 then
-        table.insert(lines, "Trait Crystal: " .. fmtInt(traitCrystals))
+        table_insert(lines, "Trait Crystal: " .. fmtInt(traitCrystals))
     end
     local crystals = itemMap.Crystals
     if crystals and crystals > 0 then
-        table.insert(lines, "Crystals: " .. fmtInt(crystals))
+        table_insert(lines, "Crystals: " .. fmtInt(crystals))
     end
-    return table.concat(lines, "\n")
+    return table_concat(lines, "\n")
 end
 
 local function calcRequiredPlayerXp(level)
-    local lvl = math.max(0, math.floor(tonumber(level) or 0))
+    local lvl = math_max(0, math_floor(tonumber(level) or 0))
     local libs = ReplicatedStorage:FindFirstChild("Libs")
     local gf = safeRequire(libs and libs:FindFirstChild("GameFunctions"))
     if type(gf) == "table" and type(gf.CalculateEXPFromLevel) == "function" then
         local ok, req = pcall(gf.CalculateEXPFromLevel, gf, lvl)
         if ok and type(req) == "number" and req > 0 then
-            return math.floor(req + 0.5)
+            return math_floor(req + 0.5)
         end
     end
-    return math.floor(((lvl + 1) ^ 2) / 10 + 70 + 0.5)
+    return math_floor(((lvl + 1) ^ 2) / 10 + 70 + 0.5)
 end
 
 local function buildPlayerText(prof)
-    prof = prof or getLocalProfile()
-    local lvl, curXp = nil, nil
-    if prof then
-        local okL, lv = pcall(function() return prof:GetField("Level") end)
-        local okX, xv = pcall(function() return prof:GetField("XP") end)
-        if okL and tonumber(lv) then lvl = math.floor(tonumber(lv)) end
-        if okX and tonumber(xv) then curXp = math.floor(tonumber(xv)) end
-    end
+    local d = getRawData(prof)
+    local lvl = d and tonumber(d.Level) and math_floor(tonumber(d.Level)) or nil
+    local curXp = d and tonumber(d.XP) and math_floor(tonumber(d.XP)) or nil
     local namePart = CONFIG.HidePlayer
         and ("||" .. tostring(LocalPlayer.Name) .. "||")
         or tostring(LocalPlayer.Name)
     local reqXp = lvl and calcRequiredPlayerXp(lvl) or nil
-    return string.format(
+    return string_format(
         "%s - %s level [%s/%s XP]",
         namePart,
         lvl and tostring(lvl) or "?",
@@ -950,16 +1058,12 @@ local function buildPlayerText(prof)
     )
 end
 
+-- Fixed v7525 Traits[1] + Miracle I..IV display mapping!
 local function buildEquippedUnitsText(prof)
-    prof = prof or getLocalProfile()
-    if not prof then return "No equipped unit data" end
-    local okSb, sb = pcall(function() return prof:GetField("Slotbar") end)
-    if not (okSb and type(sb) == "table") then return "No equipped unit data" end
-    local invUnits = nil
-    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-    if okI and type(inv) == "table" and type(inv.Units) == "table" then
-        invUnits = inv.Units
-    end
+    local d = getRawData(prof)
+    if not d or type(d.Slotbar) ~= "table" then return "No equipped unit data" end
+    local sb = d.Slotbar
+    local invUnits = (type(d.Inventory) == "table" and type(d.Inventory.Units) == "table") and d.Inventory.Units or nil
     local lines = {}
     for slotIdx = 1, 6 do
         local entry = sb["Slot" .. tostring(slotIdx)] or sb[slotIdx]
@@ -967,19 +1071,18 @@ local function buildEquippedUnitsText(prof)
             local liveRec = (type(entry.UUID) == "string" and invUnits and type(invUnits[entry.UUID]) == "table")
                 and invUnits[entry.UUID] or entry
             local lvl = tonumber(liveRec.Level) or tonumber(entry.Level) or 1
-            local trait = (type(liveRec.Trait) == "string" and liveRec.Trait ~= "") and liveRec.Trait
-                or ((type(entry.Trait) == "string" and entry.Trait ~= "") and entry.Trait or nil)
+            local trait = extractTraitDisplay(liveRec) or extractTraitDisplay(entry)
             local isShiny = (liveRec.Shiny == true or liveRec.IsShiny == true or entry.Shiny == true)
             local label = (isShiny and "★ " or "") .. entry.UnitName
             if trait then
-                table.insert(lines, string.format("%s: Lv. %d [%s]", label, math.floor(lvl), trait))
+                table_insert(lines, string_format("%s: Lv. %d [%s]", label, math_floor(lvl), trait))
             else
-                table.insert(lines, string.format("%s: Lv. %d", label, math.floor(lvl)))
+                table_insert(lines, string_format("%s: Lv. %d", label, math_floor(lvl)))
             end
         end
     end
     if #lines == 0 then return "No equipped unit data" end
-    return table.concat(lines, "\n")
+    return table_concat(lines, "\n")
 end
 
 local function readMatchDamageAndKills()
@@ -988,35 +1091,37 @@ local function readMatchDamageAndKills()
     if ns then
         local dObj = ns:FindFirstChild("damage")
         if dObj and dObj:IsA("ValueBase") and tonumber(dObj.Value) then
-            dmg = math.max(0, math.floor(tonumber(dObj.Value)))
+            dmg = math_max(0, math_floor(tonumber(dObj.Value)))
         end
         local kObj = ns:FindFirstChild("kills")
         if kObj and kObj:IsA("ValueBase") and tonumber(kObj.Value) then
-            kills = math.max(0, math.floor(tonumber(kObj.Value)))
+            kills = math_max(0, math_floor(tonumber(kObj.Value)))
         end
     end
     if dmg == nil or kills == nil then
         local sumD, sumK = 0, 0
-        local placedFolder = workspace:FindFirstChild("UnitsPlaced")
+        local placedFolder = Workspace:FindFirstChild("UnitsPlaced")
         if placedFolder then
-            for _, u in ipairs(placedFolder:GetChildren()) do
+            local list = placedFolder:GetChildren()
+            for i = 1, #list do
+                local u = list[i]
                 local cfg = u:FindFirstChild("configuration")
                 local owner = cfg and cfg:FindFirstChild("Owner")
                 local isMine = false
                 if owner then
-                    if owner:IsA("StringValue") then
+                    if owner.ClassName == "StringValue" then
                         isMine = (owner.Value == LocalPlayer.Name)
-                    elseif owner:IsA("ObjectValue") then
+                    elseif owner.ClassName == "ObjectValue" then
                         isMine = (owner.Value == LocalPlayer)
                     end
                 end
                 if isMine then
                     local td = cfg and cfg:FindFirstChild("TotalDamage")
                     if td and td:IsA("ValueBase") and tonumber(td.Value) then
-                        sumD = sumD + math.max(0, math.floor(tonumber(td.Value)))
+                        sumD = sumD + math_max(0, math_floor(tonumber(td.Value)))
                     end
                     local tk = tonumber(u:GetAttribute("Eliminations")) or tonumber(u:GetAttribute("Takedowns")) or 0
-                    sumK = sumK + math.max(0, math.floor(tk))
+                    sumK = sumK + math_max(0, math_floor(tk))
                 end
             end
         end
@@ -1027,7 +1132,7 @@ local function readMatchDamageAndKills()
 end
 
 local function getMacroLabel()
-    local g = (getgenv and getgenv()) or _G
+    local g = (type(getgenv) == "function" and getgenv()) or _G
     local custom = g and (g.macroName or g.MacroName or g.macro)
     if type(custom) == "string" and custom ~= "" then
         return custom
@@ -1042,34 +1147,34 @@ local function buildPoloskaMatchEmbed(opts)
 
     local balText = buildBalancesText(prof)
     if balText ~= "" then
-        table.insert(fields, { name = "Balances", value = truncateField(balText, 1024), inline = false })
+        table_insert(fields, { name = "Balances", value = truncateField(balText, 1024), inline = false })
     end
 
     local rewText = (type(opts.rewardsText) == "string" and opts.rewardsText ~= "")
         and opts.rewardsText or "No rewards reported"
-    table.insert(fields, { name = "Rewards", value = truncateField(rewText, 1024), inline = false })
+    table_insert(fields, { name = "Rewards", value = truncateField(rewText, 1024), inline = false })
 
     local dropsText = (type(opts.dropsText) == "string" and opts.dropsText ~= "")
         and opts.dropsText or "None"
-    table.insert(fields, { name = "Units / Equipment", value = truncateField(dropsText, 1024), inline = false })
+    table_insert(fields, { name = "Units / Equipment", value = truncateField(dropsText, 1024), inline = false })
 
     if type(opts.statsText) == "string" and opts.statsText ~= "" then
-        table.insert(fields, { name = "Match stats", value = truncateField(opts.statsText, 1024), inline = false })
+        table_insert(fields, { name = "Match stats", value = truncateField(opts.statsText, 1024), inline = false })
     end
 
-    table.insert(fields, { name = "Player", value = truncateField(buildPlayerText(prof), 1024), inline = false })
+    table_insert(fields, { name = "Player", value = truncateField(buildPlayerText(prof), 1024), inline = false })
 
     local unitsText = buildEquippedUnitsText(prof)
     if unitsText ~= "" then
-        table.insert(fields, { name = "Units", value = truncateField(unitsText, 1024), inline = false })
+        table_insert(fields, { name = "Units", value = truncateField(unitsText, 1024), inline = false })
     end
 
     return {
-        title = opts.title or "VICTORY - Anime Reborn",
+        title       = opts.title or "VICTORY - Anime Reborn",
         description = opts.description or "**Ruined Ant Cave** - T6 Portal - Challenge: None",
-        color = opts.color or 0x57F287,
-        fields = fields,
-        footer = { text = "PoloskaHub" },
+        color       = opts.color or 0x57F287,
+        fields      = fields,
+        footer      = { text = "PoloskaHub" },
     }
 end
 
@@ -1081,33 +1186,33 @@ local function sendTier7DropWebhookSync(newT7List, dropCount, meta)
 
     local dropLines = {}
     if type(newT7List) == "table" and #newT7List > 0 then
-        for _, rec in ipairs(newT7List) do
-            table.insert(dropLines, "**Portal: T7 Ruined Ant Cave Portal**\n" .. formatPortalExtra(rec.extra))
+        for i = 1, #newT7List do
+            table_insert(dropLines, "**Portal: T7 Ruined Ant Cave Portal**\n" .. formatPortalExtra(newT7List[i].extra))
         end
     else
-        local actualDrops = math.max(tonumber(dropCount) or 1, 1)
-        table.insert(dropLines, string.format("**Portal: T7 Ruined Ant Cave Portal x%d**", actualDrops))
+        local actualDrops = math_max(tonumber(dropCount) or 1, 1)
+        table_insert(dropLines, string_format("**Portal: T7 Ruined Ant Cave Portal x%d**", actualDrops))
     end
     if type(meta.dropsText) == "string" and meta.dropsText ~= "" and meta.dropsText ~= "None" then
-        table.insert(dropLines, meta.dropsText)
+        table_insert(dropLines, meta.dropsText)
     end
 
     local ping, allowedMentions = getPingText()
-    local actualDrops = math.max(tonumber(dropCount) or 0, type(newT7List) == "table" and #newT7List or 0, 1)
+    local actualDrops = math_max(tonumber(dropCount) or 0, type(newT7List) == "table" and #newT7List or 0, 1)
     local contentText = (ping ~= "")
-        and string.format("%s **TIER 7 PORTAL DROPPED (+%d)** (Total T7: **%d**)", ping, actualDrops, t7Count)
+        and string_format("%s **TIER 7 PORTAL DROPPED (+%d)** (Total T7: **%d**)", ping, actualDrops, t7Count)
         or nil
 
     local embed = buildPoloskaMatchEmbed({
-        prof = prof,
-        title = meta.title or "TIER 7 DROP! - Anime Reborn",
+        prof        = prof,
+        title       = meta.title or "TIER 7 DROP! - Anime Reborn",
         description = meta.description or "**Ruined Ant Cave** - T6 Portal",
-        color = 16766720, -- Gold
+        color       = 16766720,
         rewardsText = (type(meta.rewardsText) == "string" and meta.rewardsText ~= "")
             and meta.rewardsText
-            or string.format("**+%d T7 Ruined Ant Cave Portal [%s]**", actualDrops, fmtInt(t7Count)),
-        dropsText = table.concat(dropLines, "\n"),
-        statsText = meta.statsText,
+            or string_format("**+%d T7 Ruined Ant Cave Portal [%s]**", actualDrops, fmtInt(t7Count)),
+        dropsText   = table_concat(dropLines, "\n"),
+        statsText   = meta.statsText,
     })
 
     local ok, reason = sendDiscordWebhookSync(embed, contentText, true, allowedMentions)
@@ -1115,172 +1220,176 @@ local function sendTier7DropWebhookSync(newT7List, dropCount, meta)
     return ok
 end
 
--- ============================================================================
--- 6. COMPACT DRAGGABLE HUD
--- ============================================================================
+--==============================================================================
+-- 6. UNIFIED MIDNIGHT SLATE DRAGGABLE HUD
+--==============================================================================
 local function updateHud(statusText, detailText)
     if hudRefs.status and statusText then
-        pcall(function() hudRefs.status.Text = tostring(statusText) end)
+        setProp(hudRefs.status, "Text", tostring(statusText))
     end
     if hudRefs.detail and detailText then
-        pcall(function() hudRefs.detail.Text = tostring(detailText) end)
+        setProp(hudRefs.detail, "Text", tostring(detailText))
     end
 end
 
 local function buildHud(modeLabel)
-    local parentGui = nil
-    pcall(function() parentGui = (gethui and gethui()) or CoreGui end)
-    if not parentGui then
-        parentGui = LocalPlayer:WaitForChild("PlayerGui", 10)
-    end
+    local parentGui = resolveGuiParent()
     if not parentGui then return end
 
-    local sg = Instance.new("ScreenGui")
+    local old = parentGui:FindFirstChild("AntPortalT6HUD")
+    if old then pcall(_destroy, old) end
+
+    local sg = Instance_new("ScreenGui")
     sg.Name = "AntPortalT6HUD"
     sg.ResetOnSpawn = false
     sg.IgnoreGuiInset = true
     sg.DisplayOrder = 10000
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    sg:SetAttribute("_AR_PROTECTED_GUI", true)
     sg.Parent = parentGui
     hudGui = sg
 
-    local main = Instance.new("Frame")
+    local main = Instance_new("Frame")
     main.Name = "Main"
-    main.Size = UDim2.fromOffset(308, 128)
-    main.Position = UDim2.new(0, 14, 0, 68)
-    main.BackgroundColor3 = Color3.fromRGB(16, 17, 23)
-    main.BackgroundTransparency = 0.08
+    main.Size = UDim2_fromOffset(316, 134)
+    main.Position = UDim2_new(0, 14, 0, 68)
+    main.BackgroundColor3 = Color3_fromRGB(13, 16, 24)
+    main.BackgroundTransparency = 0.04
     main.BorderSizePixel = 0
     main.Active = true
     main.Parent = sg
 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 8)
+    local corner = Instance_new("UICorner")
+    corner.CornerRadius = UDim_new(0, 10)
     corner.Parent = main
 
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.fromRGB(214, 165, 45)
-    stroke.Thickness = 1.2
-    stroke.Transparency = 0.25
+    local stroke = Instance_new("UIStroke")
+    stroke.Color = Color3_fromRGB(56, 189, 248)
+    stroke.Thickness = 1.3
     stroke.Parent = main
 
-    -- Top bar (draggable)
-    local header = Instance.new("Frame")
-    header.Size = UDim2.new(1, 0, 0, 24)
-    header.BackgroundColor3 = Color3.fromRGB(26, 28, 38)
+    local header = Instance_new("Frame")
+    header.Size = UDim2_new(1, 0, 0, 28)
+    header.BackgroundColor3 = Color3_fromRGB(20, 25, 38)
     header.BorderSizePixel = 0
     header.Parent = main
-    local hCorner = Instance.new("UICorner")
-    hCorner.CornerRadius = UDim.new(0, 8)
+    local hCorner = Instance_new("UICorner")
+    hCorner.CornerRadius = UDim_new(0, 10)
     hCorner.Parent = header
 
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -34, 1, 0)
-    title.Position = UDim2.fromOffset(8, 0)
+    local title = Instance_new("TextLabel")
+    title.Size = UDim2_new(1, -38, 1, 0)
+    title.Position = UDim2_fromOffset(10, 0)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBold
     title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
-    title.TextColor3 = Color3.fromRGB(255, 214, 92)
+    title.TextColor3 = Color3_fromRGB(241, 245, 249)
     title.Text = "ANT T6 LOOPER [" .. tostring(modeLabel) .. "]"
     title.Parent = header
 
-    local minBtn = Instance.new("TextButton")
-    minBtn.Size = UDim2.fromOffset(22, 18)
-    minBtn.Position = UDim2.new(1, -26, 0, 3)
-    minBtn.BackgroundColor3 = Color3.fromRGB(44, 47, 62)
+    local minBtn = Instance_new("TextButton")
+    minBtn.Size = UDim2_fromOffset(22, 20)
+    minBtn.Position = UDim2_new(1, -28, 0.5, -10)
+    minBtn.BackgroundColor3 = Color3_fromRGB(30, 41, 59)
+    minBtn.BorderSizePixel = 0
     minBtn.Font = Enum.Font.GothamBold
     minBtn.TextSize = 12
-    minBtn.TextColor3 = Color3.fromRGB(220, 224, 235)
+    minBtn.TextColor3 = Color3_fromRGB(226, 232, 240)
     minBtn.Text = "-"
     minBtn.Parent = header
-    local minCorner = Instance.new("UICorner")
-    minCorner.CornerRadius = UDim.new(0, 4)
+    local minCorner = Instance_new("UICorner")
+    minCorner.CornerRadius = UDim_new(0, 5)
     minCorner.Parent = minBtn
 
-    local body = Instance.new("Frame")
-    body.Size = UDim2.new(1, -14, 1, -28)
-    body.Position = UDim2.fromOffset(7, 26)
+    local body = Instance_new("Frame")
+    body.Size = UDim2_new(1, -16, 1, -32)
+    body.Position = UDim2_fromOffset(8, 30)
     body.BackgroundTransparency = 1
     body.Parent = main
 
-    local statusLbl = Instance.new("TextLabel")
-    statusLbl.Size = UDim2.new(1, 0, 0, 18)
+    local statusLbl = Instance_new("TextLabel")
+    statusLbl.Size = UDim2_new(1, 0, 0, 18)
     statusLbl.BackgroundTransparency = 1
     statusLbl.Font = Enum.Font.GothamSemibold
     statusLbl.TextSize = 11
     statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-    statusLbl.TextColor3 = Color3.fromRGB(130, 235, 165)
+    statusLbl.TextColor3 = Color3_fromRGB(74, 222, 128)
     statusLbl.Text = "Initializing..."
     statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
     statusLbl.Parent = body
 
-    local detailLbl = Instance.new("TextLabel")
-    detailLbl.Size = UDim2.new(1, 0, 0, 48)
-    detailLbl.Position = UDim2.fromOffset(0, 19)
+    local detailLbl = Instance_new("TextLabel")
+    detailLbl.Size = UDim2_new(1, 0, 0, 48)
+    detailLbl.Position = UDim2_fromOffset(0, 19)
     detailLbl.BackgroundTransparency = 1
-    detailLbl.Font = Enum.Font.Gotham
+    detailLbl.Font = Enum.Font.Code
     detailLbl.TextSize = 11
     detailLbl.TextXAlignment = Enum.TextXAlignment.Left
     detailLbl.TextYAlignment = Enum.TextYAlignment.Top
     detailLbl.TextWrapped = true
-    detailLbl.TextColor3 = Color3.fromRGB(215, 220, 232)
+    detailLbl.TextColor3 = Color3_fromRGB(203, 213, 225)
     detailLbl.Text = "Waiting for profile..."
     detailLbl.Parent = body
 
-    local btnRow = Instance.new("Frame")
-    btnRow.Size = UDim2.new(1, 0, 0, 24)
-    btnRow.Position = UDim2.new(0, 0, 1, -26)
+    local btnRow = Instance_new("Frame")
+    btnRow.Size = UDim2_new(1, 0, 0, 24)
+    btnRow.Position = UDim2_new(0, 0, 1, -26)
     btnRow.BackgroundTransparency = 1
     btnRow.Parent = body
 
     local function makeBtn(text, posScale, sizeScale, bgCol)
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.new(sizeScale, -4, 1, 0)
-        b.Position = UDim2.new(posScale, 2, 0, 0)
+        local b = Instance_new("TextButton")
+        b.Size = UDim2_new(sizeScale, -4, 1, 0)
+        b.Position = UDim2_new(posScale, 2, 0, 0)
         b.BackgroundColor3 = bgCol
+        b.BorderSizePixel = 0
         b.Font = Enum.Font.GothamBold
         b.TextSize = 10
-        b.TextColor3 = Color3.fromRGB(245, 247, 252)
+        b.TextColor3 = Color3_fromRGB(241, 245, 249)
         b.Text = text
         b.Parent = btnRow
-        local btnCorner = Instance.new("UICorner")
-        btnCorner.CornerRadius = UDim.new(0, 5)
+        local btnCorner = Instance_new("UICorner")
+        btnCorner.CornerRadius = UDim_new(0, 6)
         btnCorner.Parent = b
         return b
     end
 
-    local toggleBtn = makeBtn("RUNNING", 0.00, 0.27, Color3.fromRGB(36, 132, 74))
+    local toggleBtn = makeBtn("RUNNING", 0.00, 0.27, Color3_fromRGB(22, 163, 74))
     local renderBtn = makeBtn(
         CONFIG.Disable3DRender and "3D: OFF" or "3D: ON",
         0.27,
         0.25,
-        CONFIG.Disable3DRender and Color3.fromRGB(120, 60, 190) or Color3.fromRGB(65, 95, 175)
+        CONFIG.Disable3DRender and Color3_fromRGB(88, 62, 168) or Color3_fromRGB(14, 116, 144)
     )
-    local testWhBtn = makeBtn("TEST WH", 0.52, 0.26, Color3.fromRGB(170, 122, 24))
-    local stopBtn   = makeBtn("STOP", 0.78, 0.22, Color3.fromRGB(152, 46, 52))
+    local testWhBtn = makeBtn("TEST WH", 0.52, 0.26, Color3_fromRGB(180, 83, 9))
+    local stopBtn   = makeBtn("STOP", 0.78, 0.22, Color3_fromRGB(185, 28, 28))
 
     hudRefs.status = statusLbl
     hudRefs.detail = detailLbl
     hudRefs.toggle = toggleBtn
     hudRefs.render = renderBtn
 
-    -- Dragging
     local dragging, dragStart, startPos = false, nil, nil
     trackConn(header.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        local ut = inp.UserInputType
+        if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
             dragging = true
             dragStart = inp.Position
             startPos = main.Position
         end
     end))
     trackConn(UserInputService.InputChanged:Connect(function(inp)
-        if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        if not dragging then return end
+        local ut = inp.UserInputType
+        if ut == Enum.UserInputType.MouseMovement or ut == Enum.UserInputType.Touch then
             local delta = inp.Position - dragStart
-            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            main.Position = UDim2_new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end))
     trackConn(UserInputService.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        local ut = inp.UserInputType
+        if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
             dragging = false
         end
     end))
@@ -1289,14 +1398,14 @@ local function buildHud(modeLabel)
     trackConn(minBtn.Activated:Connect(function()
         collapsed = not collapsed
         body.Visible = not collapsed
-        main.Size = collapsed and UDim2.fromOffset(308, 24) or UDim2.fromOffset(308, 128)
+        main.Size = collapsed and UDim2_fromOffset(316, 28) or UDim2_fromOffset(316, 134)
         minBtn.Text = collapsed and "+" or "-"
     end))
 
     trackConn(toggleBtn.Activated:Connect(function()
         CONFIG.Enabled = not CONFIG.Enabled
-        toggleBtn.Text = CONFIG.Enabled and "RUNNING" or "PAUSED"
-        toggleBtn.BackgroundColor3 = CONFIG.Enabled and Color3.fromRGB(36, 132, 74) or Color3.fromRGB(120, 92, 34)
+        setProp(toggleBtn, "Text", CONFIG.Enabled and "RUNNING" or "PAUSED")
+        setProp(toggleBtn, "BackgroundColor3", CONFIG.Enabled and Color3_fromRGB(22, 163, 74) or Color3_fromRGB(180, 83, 9))
         logLine(CONFIG.Enabled and "Resumed by user" or "Paused by user")
     end))
 
@@ -1309,9 +1418,9 @@ local function buildHud(modeLabel)
         else
             setBlackoutVisible(false)
         end
-        pcall(function() RunService:Set3dRenderingEnabled(not CONFIG.Disable3DRender) end)
-        renderBtn.Text = CONFIG.Disable3DRender and "3D: OFF" or "3D: ON"
-        renderBtn.BackgroundColor3 = CONFIG.Disable3DRender and Color3.fromRGB(120, 60, 190) or Color3.fromRGB(65, 95, 175)
+        pcall(RunService.Set3dRenderingEnabled, RunService, not CONFIG.Disable3DRender)
+        setProp(renderBtn, "Text", CONFIG.Disable3DRender and "3D: OFF" or "3D: ON")
+        setProp(renderBtn, "BackgroundColor3", CONFIG.Disable3DRender and Color3_fromRGB(88, 62, 168) or Color3_fromRGB(14, 116, 144))
         logLine(CONFIG.Disable3DRender and "3D render OFF (blackout + GC pulse)" or "3D render ON")
     end))
 
@@ -1322,23 +1431,23 @@ local function buildHud(modeLabel)
             return
         end
         testWhBtn.Text = "SENDING..."
-        task.spawn(function()
+        task_spawn(function()
             local prof = getLocalProfile()
             local testFields = {
                 { name = "Balances", value = truncateField(buildBalancesText(prof), 1024), inline = false },
-                { name = "Player", value = truncateField(buildPlayerText(prof), 1024), inline = false },
-                { name = "Units", value = truncateField(buildEquippedUnitsText(prof), 1024), inline = false },
+                { name = "Player",   value = truncateField(buildPlayerText(prof), 1024),   inline = false },
+                { name = "Units",    value = truncateField(buildEquippedUnitsText(prof), 1024), inline = false },
             }
             local ok, reason = sendDiscordWebhookSync({
-                title = "Webhook test - Anime Reborn",
+                title       = "Webhook test - Anime Reborn",
                 description = "Connection successful. Victory results and Tier 7 / Shiny drop alerts are enabled.",
-                color = 0x57F287,
-                fields = testFields,
-                footer = { text = "PoloskaHub" },
+                color       = 0x57F287,
+                fields      = testFields,
+                footer      = { text = "PoloskaHub" },
             }, nil, false)
             if alive and testWhBtn and testWhBtn.Parent then
                 testWhBtn.Text = ok and "SENT OK!" or "FAILED!"
-                task.delay(2.0, function()
+                task_delay(2.0, function()
                     if alive and testWhBtn and testWhBtn.Parent then
                         testWhBtn.Text = "TEST WH"
                     end
@@ -1352,15 +1461,26 @@ local function buildHud(modeLabel)
         logLine("Stopped & unloaded by user")
         cleanup()
     end))
+
+    trackConn(UserInputService.InputBegan:Connect(function(inp, gp)
+        if gp then return end
+        if inp.KeyCode == Enum.KeyCode.Insert then
+            sg.Enabled = not sg.Enabled
+        elseif inp.KeyCode == Enum.KeyCode.End then
+            cleanup()
+        end
+    end))
 end
 
--- ============================================================================
+--==============================================================================
 -- 7. LOBBY MODE — AUTO OPEN & START T6 RUINED ANT CAVE PORTAL
--- ============================================================================
+--==============================================================================
 local function findMyOpenPortal()
-    local portalsFolder = workspace:FindFirstChild("Portals")
+    local portalsFolder = Workspace:FindFirstChild("Portals")
     if not portalsFolder then return nil end
-    for _, p in ipairs(portalsFolder:GetChildren()) do
+    local children = portalsFolder:GetChildren()
+    for i = 1, #children do
+        local p = children[i]
         if p:GetAttribute("Host") == LocalPlayer.UserId then
             return p
         end
@@ -1380,7 +1500,7 @@ local function runLobbyLoop()
 
     local events = ReplicatedStorage:WaitForChild("Events", 25)
     local uiComm = events and events:WaitForChild("UiCommunication", 20)
-    if not (uiComm and uiComm:IsA("RemoteEvent")) then
+    if not (uiComm and uiComm.ClassName == "RemoteEvent") then
         updateHud("ERROR: UiCommunication missing", "Cannot open portal in Lobby")
         logLine("ABORT: ReplicatedStorage.Events.UiCommunication not found")
         return
@@ -1405,13 +1525,13 @@ local function runLobbyLoop()
     while alive do
         if not CONFIG.Enabled then
             updateHud("PAUSED", "Press RUNNING to open next T6 portal")
-            task.wait(0.5)
+            task_wait(0.5)
             continue
         end
 
         prof = prof or getLocalProfile()
         if not prof then
-            task.wait(0.5)
+            task_wait(0.5)
             continue
         end
         if not t7SnapshotReady then
@@ -1420,75 +1540,67 @@ local function runLobbyLoop()
 
         local t6Count, t7Count = getInventoryPortalCounts(prof)
 
-        -- 1. Check if we already have an open host portal in workspace.Portals
         local openPortal = findMyOpenPortal()
         if openPortal then
             local pName = openPortal.Name
             startAttempts = startAttempts + 1
             updateHud(
                 "Starting open portal...",
-                string.format("Portal: %s (try #%d)\nT6 Left: %d | T7 Owned: %d", pName, startAttempts, t6Count, t7Count)
+                string_format("Portal: %s (try #%d)\nT6 Left: %d | T7 Owned: %d", pName, startAttempts, t6Count, t7Count)
             )
-            logLine(string.format("Firing Portal/StartGame for %s (attempt %d)", pName, startAttempts))
-            pcall(function()
-                uiComm:FireServer("Portal/StartGame", pName)
-            end)
+            logLine(string_format("Firing Portal/StartGame for %s (attempt %d)", pName, startAttempts))
+            pcall(uiComm.FireServer, uiComm, "Portal/StartGame", pName)
 
-            -- Wait for teleport or portal close (up to 6s)
-            local waitEnd = os.clock() + 6.0
-            while alive and CONFIG.Enabled and os.clock() < waitEnd do
+            local waitEnd = os_clock() + 6.0
+            while alive and CONFIG.Enabled and os_clock() < waitEnd do
                 if not findMyOpenPortal() then
                     break
                 end
-                task.wait(0.35)
+                task_wait(0.35)
             end
 
-            -- If stuck in same portal for 4+ tries, leave and reopen cleanly
             if alive and startAttempts >= 4 and findMyOpenPortal() == openPortal then
                 logLine("Portal start stuck after 4 tries -> leaving & reopening")
-                pcall(function() uiComm:FireServer("Portal/Leave", pName) end)
+                pcall(uiComm.FireServer, uiComm, "Portal/Leave", pName)
                 startAttempts = 0
-                task.wait(1.5)
+                task_wait(1.5)
             end
             continue
         end
 
         startAttempts = 0
 
-        -- 2. Find best T6_RuinedAntCavePortal in Inventory.Items (NEVER T7!)
         local bestUuid, bestInfo = pickBestPortalUUID(prof, nil)
         if not bestUuid then
             updateHud(
                 "NO T6 PORTALS LEFT",
-                string.format("T6: %d | T7 Owned: %d\nWaiting for T6 portal in inventory...", t6Count, t7Count)
+                string_format("T6: %d | T7 Owned: %d\nWaiting for T6 portal in inventory...", t6Count, t7Count)
             )
             if not notifiedEmpty then
                 notifiedEmpty = true
-                logLine(string.format("No %s available in Inventory.Items (T7 owned: %d)", TARGET_T6_NAME, t7Count))
+                logLine(string_format("No %s available in Inventory.Items (T7 owned: %d)", TARGET_T6_NAME, t7Count))
             end
-            task.wait(3.0)
+            task_wait(3.0)
             continue
         end
 
         notifiedEmpty = false
 
-        -- 3. Wait for character HumanoidRootPart
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then
             updateHud("Waiting for Character...", "Spawning in Lobby")
-            task.wait(0.5)
+            task_wait(0.5)
             continue
         end
 
-        -- 4. Open Portal (verified via ReplicatedStorage.Libs.ItemsUI.Live L1304-1315)
-        if os.clock() - lastOpenAttempt < 2.0 then
-            task.wait(0.3)
+        if os_clock() - lastOpenAttempt < 2.0 then
+            task_wait(0.3)
             continue
         end
-        lastOpenAttempt = os.clock()
+        lastOpenAttempt = os_clock()
 
-        local spawnOffset = CFrame.new(0, 5, -5)
+        local spawnOffset = CFrame_new(0, 5, -5)
         local itemEntry = itemsReg and itemsReg[bestInfo.name]
         if type(itemEntry) == "table" and type(itemEntry.configuration) == "table" and typeof(itemEntry.configuration.SpawnOffset) == "CFrame" then
             spawnOffset = itemEntry.configuration.SpawnOffset
@@ -1501,43 +1613,38 @@ local function runLobbyLoop()
 
         updateHud(
             "Opening " .. bestInfo.name,
-            string.format("Challenge: %s | +%s / -%s\nT6 Left: %d | T7 Owned: %d", chStr, buffStr, debuffStr, t6Count, t7Count)
+            string_format("Challenge: %s | +%s / -%s\nT6 Left: %d | T7 Owned: %d", chStr, buffStr, debuffStr, t6Count, t7Count)
         )
-        logLine(string.format(
+        logLine(string_format(
             "Opening %s (uuid=%s, challenge=%s, buff=%s, debuff=%s, onlyFriends=%s)",
             bestInfo.name, tostring(bestUuid), chStr, buffStr, debuffStr, tostring(CONFIG.OnlyFriends)
         ))
 
-        pcall(function()
-            uiComm:FireServer("Portal/OpenPortal", bestUuid, spawnCF, CONFIG.OnlyFriends == true)
-        end)
+        pcall(uiComm.FireServer, uiComm, "Portal/OpenPortal", bestUuid, spawnCF, CONFIG.OnlyFriends == true)
 
-        -- 5. Wait up to 8s for portal to spawn in workspace.Portals
         local appeared = nil
-        local waitEnd = os.clock() + 8.0
-        while alive and os.clock() < waitEnd do
+        local waitEnd = os_clock() + 8.0
+        while alive and os_clock() < waitEnd do
             appeared = findMyOpenPortal()
             if appeared then break end
-            task.wait(0.2)
+            task_wait(0.2)
         end
 
         if appeared then
-            task.wait(0.35)
+            task_wait(0.35)
             logLine("Portal spawned: " .. appeared.Name .. " -> firing Portal/StartGame")
-            pcall(function()
-                uiComm:FireServer("Portal/StartGame", appeared.Name)
-            end)
-            task.wait(2.5)
+            pcall(uiComm.FireServer, uiComm, "Portal/StartGame", appeared.Name)
+            task_wait(2.5)
         else
             logLine("Portal did not appear within 8s -> retrying")
-            task.wait(1.5)
+            task_wait(1.5)
         end
     end
 end
 
--- ============================================================================
+--==============================================================================
 -- 8. MATCH MODE — AUTO-START + VICTORY & TIER 7 WEBHOOK + NEXT T6 PORTAL LOOPER
--- ============================================================================
+--==============================================================================
 local ITEM_DISPLAY_FALLBACK = {
     ["T1_RuinedAntCavePortal"] = "T1 Ruined Ant Cave Portal",
     ["T2_RuinedAntCavePortal"] = "T2 Ruined Ant Cave Portal",
@@ -1546,13 +1653,13 @@ local ITEM_DISPLAY_FALLBACK = {
     ["T5_RuinedAntCavePortal"] = "T5 Ruined Ant Cave Portal",
     ["T6_RuinedAntCavePortal"] = "T6 Ruined Ant Cave Portal",
     ["T7_RuinedAntCavePortal"] = "T7 Ruined Ant Cave Portal",
-    ["OrangeStar"] = "Orange Star",
-    ["BlueStar"] = "Blue Star",
-    ["GreenStar"] = "Green Star",
-    ["PurpleStar"] = "Purple Star",
-    ["RedStar"] = "Red Star",
-    ["DreamKey"] = "Dream Key",
-    ["TraitCrystal"] = "Trait Crystal",
+    ["OrangeStar"]             = "Orange Star",
+    ["BlueStar"]               = "Blue Star",
+    ["GreenStar"]              = "Green Star",
+    ["PurpleStar"]             = "Purple Star",
+    ["RedStar"]                = "Red Star",
+    ["DreamKey"]               = "Dream Key",
+    ["TraitCrystal"]           = "Trait Crystal",
 }
 
 local function formatItemDisplayName(itemKey)
@@ -1572,9 +1679,7 @@ end
 
 local function formatPortalDisplayName(portalKey)
     local keyStr = tostring(portalKey or "")
-    if keyStr == "" then
-        return "Ruined Ant Cave Portal"
-    end
+    if keyStr == "" then return "Ruined Ant Cave Portal" end
     local libs = ReplicatedStorage:FindFirstChild("Libs")
     local regApi = safeRequire(libs and libs:FindFirstChild("RegistryAPI"))
     local portalsReg = type(regApi) == "table" and type(regApi.registry) == "table" and regApi.registry.Portals or nil
@@ -1585,7 +1690,7 @@ local function formatPortalDisplayName(portalKey)
             local tier = tonumber(cfg.Tier)
             local disp = tostring(cfg.DisplayName or keyStr)
             if tier then
-                return string.format("T%d %s", tier, disp)
+                return string_format("T%d %s", tier, disp)
             end
             return disp
         end
@@ -1593,6 +1698,7 @@ local function formatPortalDisplayName(portalKey)
     return formatItemDisplayName(keyStr)
 end
 
+-- Fixed v7525 Traits[1] + Miracle I..IV display mapping on dropped units!
 local function parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, prof)
     local dropLines = {}
     local t7RewardCount = 0
@@ -1600,55 +1706,45 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, prof
     local shinyDrops = {}
 
     local curMap, itemMap = getOwnedCounts(prof)
-    local invUnits = nil
-    if prof then
-        local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-        if okI and type(inv) == "table" and type(inv.Units) == "table" then
-            invUnits = inv.Units
-        end
-    end
+    local d = getRawData(prof)
+    local invUnits = (d and type(d.Inventory) == "table" and type(d.Inventory.Units) == "table") and d.Inventory.Units or nil
 
     local resolvedUnitCount = {}
     if type(unitDrops) == "table" then
-        for _, u in ipairs(unitDrops) do
+        for i = 1, #unitDrops do
+            local u = unitDrops[i]
             local uName, isShiny, traitStr = nil, false, nil
             if type(u) == "string" then
                 local rec = invUnits and invUnits[u]
                 if type(rec) == "table" then
                     uName = tostring(rec.UnitName or rec.Name or u)
                     isShiny = (rec.Shiny == true or rec.IsShiny == true)
-                    if type(rec.Trait) == "string" and rec.Trait ~= "" then
-                        traitStr = rec.Trait
-                    end
+                    traitStr = extractTraitDisplay(rec)
                 else
                     uName = u
                 end
             elseif type(u) == "table" then
                 uName = tostring(u.UnitName or u.Name or "")
                 isShiny = (u.Shiny == true or u.IsShiny == true)
-                if type(u.Trait) == "string" and u.Trait ~= "" then
-                    traitStr = u.Trait
-                end
+                traitStr = extractTraitDisplay(u)
                 if type(u.UUID) == "string" and invUnits and type(invUnits[u.UUID]) == "table" then
                     local rec = invUnits[u.UUID]
                     if uName == "" then uName = tostring(rec.UnitName or rec.Name or u.UUID) end
                     if not isShiny then isShiny = (rec.Shiny == true or rec.IsShiny == true) end
-                    if (not traitStr) and type(rec.Trait) == "string" and rec.Trait ~= "" then
-                        traitStr = rec.Trait
-                    end
+                    if not traitStr then traitStr = extractTraitDisplay(rec) end
                 end
             end
             if uName and uName ~= "" then
                 resolvedUnitCount[uName] = (resolvedUnitCount[uName] or 0) + 1
                 local suffix = traitStr and (" [" .. traitStr .. "]") or ""
                 if isShiny then
-                    table.insert(shinyDrops, "SHINY " .. uName .. suffix)
-                    table.insert(dropLines, "**SHINY Unit: " .. uName .. suffix .. "**")
+                    table_insert(shinyDrops, "SHINY " .. uName .. suffix)
+                    table_insert(dropLines, "**SHINY Unit: " .. uName .. suffix .. "**")
                 else
-                    table.insert(dropLines, "Unit: " .. uName .. suffix)
+                    table_insert(dropLines, "Unit: " .. uName .. suffix)
                 end
-                if string.find(string.lower(uName), "beru", 1, true) then
-                    table.insert(beruDrops, isShiny and ("SHINY " .. uName .. suffix) or (uName .. suffix))
+                if string_find(string_lower(uName), "beru", 1, true) then
+                    table_insert(beruDrops, isShiny and ("SHINY " .. uName .. suffix) or (uName .. suffix))
                 end
             end
         end
@@ -1666,7 +1762,7 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, prof
                     local keyStr = tostring(k)
                     if cat == "Items" then
                         local cnt = (type(v) == "number" and v > 0) and v
-                            or (type(v) == "table" and math.max(1, tonumber(v.Count or v.Amount) or 1))
+                            or (type(v) == "table" and math_max(1, tonumber(v.Count or v.Amount) or 1))
                             or 0
                         if cnt > 0 then
                             if keyStr == TARGET_T7_NAME then
@@ -1674,7 +1770,7 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, prof
                             end
                             itemTotals[keyStr] = (itemTotals[keyStr] or 0) + cnt
                         elseif type(v) == "string" and v ~= "" then
-                            table.insert(extraRewardLines, v)
+                            table_insert(extraRewardLines, v)
                         end
                     elseif cat == "Currencies" then
                         local cnt = tonumber(v)
@@ -1685,31 +1781,31 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, prof
                         local cnt = (type(v) == "number" and v > 0) and v or 1
                         local rem = cnt
                         if resolvedUnitCount[keyStr] and resolvedUnitCount[keyStr] > 0 then
-                            local used = math.min(rem, resolvedUnitCount[keyStr])
+                            local used = math_min(rem, resolvedUnitCount[keyStr])
                             resolvedUnitCount[keyStr] = resolvedUnitCount[keyStr] - used
                             rem = rem - used
                         end
                         if rem > 0 then
-                            table.insert(shinyDrops, "SHINY " .. keyStr)
+                            table_insert(shinyDrops, "SHINY " .. keyStr)
                             local mult = rem > 1 and (" x" .. fmtInt(rem)) or ""
-                            table.insert(dropLines, "**SHINY Unit: " .. keyStr .. mult .. "**")
-                            if string.find(string.lower(keyStr), "beru", 1, true) then
-                                table.insert(beruDrops, "SHINY " .. keyStr)
+                            table_insert(dropLines, "**SHINY Unit: " .. keyStr .. mult .. "**")
+                            if string_find(string_lower(keyStr), "beru", 1, true) then
+                                table_insert(beruDrops, "SHINY " .. keyStr)
                             end
                         end
                     elseif cat == "Units" then
                         local cnt = (type(v) == "number" and v > 0) and v or ((type(v) == "string") and 1 or 0)
                         local uKey = (type(v) == "string") and v or keyStr
                         if resolvedUnitCount[uKey] and resolvedUnitCount[uKey] > 0 then
-                            local used = math.min(cnt, resolvedUnitCount[uKey])
+                            local used = math_min(cnt, resolvedUnitCount[uKey])
                             resolvedUnitCount[uKey] = resolvedUnitCount[uKey] - used
                             cnt = cnt - used
                         end
                         if cnt > 0 then
                             local mult = cnt > 1 and (" x" .. fmtInt(cnt)) or ""
-                            table.insert(dropLines, "Unit: " .. uKey .. mult)
-                            if string.find(string.lower(uKey), "beru", 1, true) then
-                                table.insert(beruDrops, uKey)
+                            table_insert(dropLines, "Unit: " .. uKey .. mult)
+                            if string_find(string_lower(uKey), "beru", 1, true) then
+                                table_insert(beruDrops, uKey)
                             end
                         end
                     end
@@ -1722,8 +1818,6 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, prof
     collectPool(starRewards)
 
     local rewardLines = {}
-
-    -- Priority currencies first (Gems, Gold, then any others sorted)
     local curOrder = { "Gems", "Gold" }
     local seenCur = {}
     local function pushCurrency(k)
@@ -1732,53 +1826,52 @@ local function parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, prof
         seenCur[k] = true
         local owned = curMap[k]
         local suffix = owned and (" **[" .. fmtInt(owned) .. "]**") or ""
-        table.insert(rewardLines, string.format("+%s %s%s", fmtInt(amt), k, suffix))
+        table_insert(rewardLines, string_format("+%s %s%s", fmtInt(amt), k, suffix))
     end
-    for _, k in ipairs(curOrder) do pushCurrency(k) end
+    for i = 1, #curOrder do pushCurrency(curOrder[i]) end
     local restCur = {}
     for k in pairs(currencyTotals) do
-        if not seenCur[k] then table.insert(restCur, k) end
+        if not seenCur[k] then table_insert(restCur, k) end
     end
-    table.sort(restCur)
-    for _, k in ipairs(restCur) do pushCurrency(k) end
+    table_sort(restCur)
+    for i = 1, #restCur do pushCurrency(restCur[i]) end
 
-    -- Player EXP line right after currencies (matches PoloskaHub layout)
-    local xpNum = math.floor(tonumber(xpGain) or 0)
+    local xpNum = math_floor(tonumber(xpGain) or 0)
     if xpNum > 0 then
-        table.insert(rewardLines, string.format("+%s Player EXP", fmtInt(xpNum)))
+        table_insert(rewardLines, string_format("+%s Player EXP", fmtInt(xpNum)))
     end
 
-    -- Item rewards (T7 Portal first, then T6 Portal, Dream Key, Trait Crystal, then rest sorted)
     local itemPriority = {
         [TARGET_T7_NAME] = 1,
         [TARGET_T6_NAME] = 2,
-        ["DreamKey"] = 3,
+        ["DreamKey"]     = 3,
         ["TraitCrystal"] = 4,
     }
     local itKeys = {}
-    for k in pairs(itemTotals) do table.insert(itKeys, k) end
-    table.sort(itKeys, function(a, b)
+    for k in pairs(itemTotals) do table_insert(itKeys, k) end
+    table_sort(itKeys, function(a, b)
         local pa = itemPriority[a] or 50
         local pb = itemPriority[b] or 50
         if pa ~= pb then return pa < pb end
         return a < b
     end)
-    for _, k in ipairs(itKeys) do
+    for i = 1, #itKeys do
+        local k = itKeys[i]
         local disp = formatItemDisplayName(k)
         local owned = itemMap[k] or itemMap[disp]
         local suffix = owned and (" **[" .. fmtInt(owned) .. "]**") or ""
         if k == TARGET_T7_NAME or k == "DreamKey" then
-            table.insert(rewardLines, string.format("**+%s %s**%s", fmtInt(itemTotals[k]), disp, suffix))
+            table_insert(rewardLines, string_format("**+%s %s**%s", fmtInt(itemTotals[k]), disp, suffix))
         else
-            table.insert(rewardLines, string.format("+%s %s%s", fmtInt(itemTotals[k]), disp, suffix))
+            table_insert(rewardLines, string_format("+%s %s%s", fmtInt(itemTotals[k]), disp, suffix))
         end
     end
-    for _, s in ipairs(extraRewardLines) do
-        table.insert(rewardLines, s)
+    for i = 1, #extraRewardLines do
+        table_insert(rewardLines, extraRewardLines[i])
     end
 
-    local rewardsText = (#rewardLines > 0) and table.concat(rewardLines, "\n") or "No rewards reported"
-    local dropsText = (#dropLines > 0) and table.concat(dropLines, "\n") or "None"
+    local rewardsText = (#rewardLines > 0) and table_concat(rewardLines, "\n") or "No rewards reported"
+    local dropsText = (#dropLines > 0) and table_concat(dropLines, "\n") or "None"
     return rewardsText, dropsText, t7RewardCount, beruDrops, shinyDrops
 end
 
@@ -1802,10 +1895,10 @@ local function runMatchLoop()
     local packets = safeRequire(ReplicatedStorage:WaitForChild("Packets", 15))
     local gameStore = safeRequire(ReplicatedStorage:WaitForChild("GameStore", 15))
 
-    local voteEvent     = events and events:WaitForChild("VoteEvent", 15)
-    local endGameEvent  = events and events:WaitForChild("EndGame", 15)
-    local chooseEvent   = events and events:WaitForChild("ChooseItem", 15)
-    local lobbyTpEvent  = events and events:WaitForChild("LobbyTeleport", 15)
+    local voteEvent    = events and events:WaitForChild("VoteEvent", 15)
+    local endGameEvent = events and events:WaitForChild("EndGame", 15)
+    local chooseEvent  = events and events:WaitForChild("ChooseItem", 15)
+    local lobbyTpEvent = events and events:WaitForChild("LobbyTeleport", 15)
 
     local function gsGet(key, fallback)
         if gameStore and type(gameStore.get) == "function" then
@@ -1815,16 +1908,14 @@ local function runMatchLoop()
         return fallback
     end
 
-    -- Wait for profile & record initial T7 UUID snapshot BEFORE EndGame can happen
     local prof = waitForProfileAndItems(20)
     if prof then
         initT7Snapshot(prof)
     end
 
-    -- Per-run state
     local runHandled = false
     local runFinishedAt = 0
-    local runStartAt = os.clock()
+    local runStartAt = os_clock()
     local endGameWebhookBusy = false
     local stopTriggeredByT7 = false
     local nextVotedForRun = false
@@ -1839,7 +1930,7 @@ local function runMatchLoop()
     local function resetRunState(reason)
         runHandled = false
         runFinishedAt = 0
-        runStartAt = os.clock()
+        runStartAt = os_clock()
         nextVotedForRun = false
         chooseHandledForRun = false
         choosePickedAt = 0
@@ -1850,52 +1941,43 @@ local function runMatchLoop()
     end
 
     local function requestLobbyReturn(reason)
-        if not (lobbyTpEvent and lobbyTpEvent:IsA("RemoteEvent")) then return false end
-        if os.clock() - lastLobbyTpAt < 6.0 then return false end
-        lastLobbyTpAt = os.clock()
+        if not (lobbyTpEvent and lobbyTpEvent.ClassName == "RemoteEvent") then return false end
+        if os_clock() - lastLobbyTpAt < 6.0 then return false end
+        lastLobbyTpAt = os_clock()
         logLine("Teleporting to Lobby (" .. tostring(reason) .. ")")
         updateHud("Returning to Lobby...", tostring(reason))
-        pcall(function() lobbyTpEvent:FireServer("request") end)
+        pcall(lobbyTpEvent.FireServer, lobbyTpEvent, "request")
         return true
     end
 
-    -- 1. ChooseItem.OnClientEvent handler — intercepts the "Next Portal" picker!
-    --    Verified via StarterGui.LocalGUIServices.QuickItemInventory L56-175.
-    if chooseEvent and chooseEvent:IsA("RemoteEvent") then
+    if chooseEvent and chooseEvent.ClassName == "RemoteEvent" then
         trackConn(chooseEvent.OnClientEvent:Connect(function(filterTable, opts)
             if not alive then return end
-            -- Server sent Close signal -> nothing to pick
-            if type(opts) == "table" and opts.Close == true then
-                return
-            end
+            if type(opts) == "table" and opts.Close == true then return end
             if not CONFIG.Enabled then
                 logLine("ChooseItem received while PAUSED -> letting user pick manually")
                 return
             end
-            if chooseInProgress then
-                return
-            end
+            if chooseInProgress then return end
             chooseInProgress = true
 
-            task.spawn(function()
+            task_spawn(function()
                 local okCh, errCh = pcall(function()
-                    -- Wait up to 8s if EndGame T7 webhook is still transmitting synchronously
-                    local wEnd = os.clock() + 8.0
-                    while alive and endGameWebhookBusy and os.clock() < wEnd do
-                        task.wait(0.1)
+                    local wEnd = os_clock() + 8.0
+                    while alive and endGameWebhookBusy and os_clock() < wEnd do
+                        task_wait(0.1)
                     end
                     if not alive then return end
 
-                    -- Brief settle so QuickItemInventory finishes opening before we reply
-                    task.wait(0.35)
+                    task_wait(0.35)
                     if not (alive and CONFIG.Enabled) then return end
 
                     if stopTriggeredByT7 then
                         logLine("ChooseItem cancelled: StopOnTier7 is active")
-                        pcall(function() chooseEvent:FireServer(nil, "Cancel") end)
+                        pcall(chooseEvent.FireServer, chooseEvent, nil, "Cancel")
                         hideQuickItemInventoryUI()
                         if CONFIG.LobbyOnStop then
-                            task.wait(0.4)
+                            task_wait(0.4)
                             requestLobbyReturn("Tier 7 dropped (LobbyOnStop)")
                         end
                         return
@@ -1905,30 +1987,26 @@ local function runMatchLoop()
                     local bestUuid, bestInfo, t6Avail = pickBestPortalUUID(p, filterTable)
                     if bestUuid then
                         chooseHandledForRun = true
-                        choosePickedAt = os.clock()
+                        choosePickedAt = os_clock()
                         local ch = tostring(bestInfo.extra and bestInfo.extra.Challenge or "None")
                         local bf = tostring(bestInfo.extra and bestInfo.extra.Buff or "-")
                         local db = tostring(bestInfo.extra and bestInfo.extra.Debuff or "-")
-                        logLine(string.format(
+                        logLine(string_format(
                             "ChooseItem -> picked %s (uuid=%s, challenge=%s, +%s/-%s, pool=%d)",
                             bestInfo.name, tostring(bestUuid), ch, bf, db, t6Avail
                         ))
                         updateHud(
                             "Selected Next T6 Portal!",
-                            string.format("Challenge: %s (+%s / -%s)\nWaiting for next portal to start...", ch, bf, db)
+                            string_format("Challenge: %s (+%s / -%s)\nWaiting for next portal to start...", ch, bf, db)
                         )
-                        pcall(function()
-                            chooseEvent:FireServer(bestUuid)
-                        end)
-                        task.delay(0.25, hideQuickItemInventoryUI)
+                        pcall(chooseEvent.FireServer, chooseEvent, bestUuid)
+                        task_delay(0.25, hideQuickItemInventoryUI)
                     else
                         logLine("ChooseItem -> NO T6_RuinedAntCavePortal left! Cancelling picker & returning to Lobby")
                         updateHud("NO T6 PORTALS LEFT", "Cancelled Next Portal -> Lobby")
-                        pcall(function()
-                            chooseEvent:FireServer(nil, "Cancel")
-                        end)
-                        task.delay(0.25, hideQuickItemInventoryUI)
-                        task.delay(1.0, function()
+                        pcall(chooseEvent.FireServer, chooseEvent, nil, "Cancel")
+                        task_delay(0.25, hideQuickItemInventoryUI)
+                        task_delay(1.0, function()
                             if alive and CONFIG.Enabled then
                                 requestLobbyReturn("Out of T6 portals")
                             end
@@ -1943,13 +2021,11 @@ local function runMatchLoop()
         end))
     end
 
-    -- 2. EndGame.OnClientEvent handler — Tier 7 detection + Webhook + Vote "Next"
-    --    Verified via StarterGui.LocalGUIServices.MatchHud.EndScreen L5049 & GameEndUI L366-376.
-    if endGameEvent and endGameEvent:IsA("RemoteEvent") then
-        trackConn(endGameEvent.OnClientEvent:Connect(function(won, elapsed, stars, rewards, starRewards, xp, unitDrops, starsMet)
+    if endGameEvent and endGameEvent.ClassName == "RemoteEvent" then
+        trackConn(endGameEvent.OnClientEvent:Connect(function(won, elapsed, stars, rewards, starRewards, xp, unitDrops)
             if not alive or runHandled then return end
             runHandled = true
-            runFinishedAt = os.clock()
+            runFinishedAt = os_clock()
             endGameWebhookBusy = true
             sessionRuns = sessionRuns + 1
             if won then
@@ -1962,7 +2038,7 @@ local function runMatchLoop()
             local maxWaves = tonumber(gsGet("MaxWaves", 15)) or 15
             local baseHp = tonumber(gsGet("BaseHP", 0)) or 0
             local baseMaxHp = tonumber(gsGet("BaseMaxHP", 3)) or 3
-            local durSec = tonumber(elapsed) or (os.clock() - runStartAt)
+            local durSec = tonumber(elapsed) or (os_clock() - runStartAt)
             local portalName = tostring(gsGet("PortalName", TARGET_T6_NAME))
             local portalLabel = formatPortalDisplayName(portalName)
             local mapName = tostring(gsGet("MapName", "Ant Cave (Ruined)"))
@@ -1973,25 +2049,24 @@ local function runMatchLoop()
             local isWin = (won == true)
             local matchDmg, matchKills = readMatchDamageAndKills()
 
-            logLine(string.format(
+            logLine(string_format(
                 "EndGame: %s | %s | W%d/%d | %s | DMG %s | Kills %s | HP %d/%d | Stars=%d | Challenge: %s",
                 isWin and "VICTORY" or "DEFEAT", portalLabel, waveNow, maxWaves, fmtDuration(durSec), fmtInt(matchDmg), fmtInt(matchKills), baseHp, baseMaxHp, starCount, challengeStr
             ))
 
-            task.spawn(function()
+            task_spawn(function()
                 local okMain, errMain = pcall(function()
-                    -- Wait briefly for DataAPIReplicator to sync new Inventory.Items & Inventory.Units
-                    task.wait(0.5)
+                    task_wait(0.5)
                     local p = getLocalProfile()
 
-                    -- If unitDrops contains newly awarded unit UUIDs, wait up to ~1.0s for Inventory.Units replication
                     if type(unitDrops) == "table" and #unitDrops > 0 then
                         for _ = 1, 4 do
-                            local okI, inv = pcall(function() return p and p:GetField("Inventory") end)
-                            local invUnits = (okI and type(inv) == "table" and type(inv.Units) == "table") and inv.Units or nil
+                            local d = getRawData(p)
+                            local invUnits = (d and type(d.Inventory) == "table" and type(d.Inventory.Units) == "table") and d.Inventory.Units or nil
                             local allFound = (invUnits ~= nil)
                             if allFound then
-                                for _, u in ipairs(unitDrops) do
+                                for i = 1, #unitDrops do
+                                    local u = unitDrops[i]
                                     if type(u) == "string" and not invUnits[u] then
                                         allFound = false
                                         break
@@ -1999,7 +2074,7 @@ local function runMatchLoop()
                                 end
                             end
                             if allFound then break end
-                            task.wait(0.25)
+                            task_wait(0.25)
                             p = getLocalProfile() or p
                         end
                     end
@@ -2007,20 +2082,19 @@ local function runMatchLoop()
                     local rewardsText, dropsText, t7RewardCount, beruDrops, shinyDrops = parseEndGameRewards(rewards, starRewards, unitDrops, xpGain, p)
                     local newT7List, t6Count, t7Count = scanNewT7Portals(p)
 
-                    -- If rewards reported a T7 drop but Inventory.Items hasn't replicated the UUID yet, poll up to 2.2s
                     if t7RewardCount > 0 and #newT7List == 0 then
-                        local pollEnd = os.clock() + 2.2
-                        while alive and os.clock() < pollEnd do
-                            task.wait(0.25)
+                        local pollEnd = os_clock() + 2.2
+                        while alive and os_clock() < pollEnd do
+                            task_wait(0.25)
                             newT7List, t6Count, t7Count = scanNewT7Portals(p)
                             if #newT7List > 0 then break end
                         end
                     end
 
-                    local totalNewT7 = math.max(t7RewardCount, #newT7List)
-                    local wrPct = math.floor((sessionWins / math.max(1, sessionWins + sessionLosses)) * 100 + 0.5)
+                    local totalNewT7 = math_max(t7RewardCount, #newT7List)
+                    local wrPct = math_floor((sessionWins / math_max(1, sessionWins + sessionLosses)) * 100 + 0.5)
                     local outcomeWord = isWin and "VICTORY" or "DEFEAT"
-                    local matchDesc = string.format(
+                    local matchDesc = string_format(
                         "**%s** - %s - Wave %d/%d - %s",
                         mapName,
                         portalLabel,
@@ -2028,12 +2102,12 @@ local function runMatchLoop()
                         maxWaves,
                         challengeStr ~= "None" and ("Challenge: " .. challengeStr) or "Normal"
                     )
-                    local statsText = table.concat({
+                    local statsText = table_concat({
                         "Time: **" .. fmtDuration(durSec) .. "**",
                         "Damage: **" .. fmtInt(matchDmg) .. "**",
                         "Kills: **" .. fmtInt(matchKills) .. "**",
                         "Macro: `" .. getMacroLabel() .. "`",
-                        string.format("Session: **%dW / %dL (%d%%)**", sessionWins, sessionLosses, wrPct),
+                        string_format("Session: **%dW / %dL (%d%%)**", sessionWins, sessionLosses, wrPct),
                     }, "\n")
 
                     local mainUrl = getWebhookUrl(false)
@@ -2043,18 +2117,18 @@ local function runMatchLoop()
 
                     if totalNewT7 > 0 then
                         sessionT7Drops = sessionT7Drops + totalNewT7
-                        logLine(string.format("!!! TIER 7 PORTAL DROP (+%d) — TOTAL T7: %d !!!", totalNewT7, t7Count))
+                        logLine(string_format("!!! TIER 7 PORTAL DROP (+%d) — TOTAL T7: %d !!!", totalNewT7, t7Count))
                         updateHud(
-                            string.format("TIER 7 DROPPED (+%d)!!", totalNewT7),
-                            string.format("Total T7: %d | T6 Left: %d\nSending Discord webhook...", t7Count, t6Count)
+                            string_format("TIER 7 DROPPED (+%d)!!", totalNewT7),
+                            string_format("Total T7: %d | T6 Left: %d\nSending Discord webhook...", t7Count, t6Count)
                         )
                         sendTier7DropWebhookSync(newT7List, totalNewT7, {
-                            prof = p,
-                            title = string.format("TIER 7 DROP! %s - Anime Reborn", outcomeWord),
+                            prof        = p,
+                            title       = string_format("TIER 7 DROP! %s - Anime Reborn", outcomeWord),
                             description = matchDesc,
                             rewardsText = rewardsText,
-                            dropsText = dropsText,
-                            statsText = statsText,
+                            dropsText   = dropsText,
+                            statsText   = statsText,
                         })
                         if not distinctT7Hook then
                             sentToMainChannel = true
@@ -2063,10 +2137,8 @@ local function runMatchLoop()
                             stopTriggeredByT7 = true
                             CONFIG.Enabled = false
                             if hudRefs.toggle then
-                                pcall(function()
-                                    hudRefs.toggle.Text = "T7 STOP"
-                                    hudRefs.toggle.BackgroundColor3 = Color3.fromRGB(170, 122, 24)
-                                end)
+                                setProp(hudRefs.toggle, "Text", "T7 STOP")
+                                setProp(hudRefs.toggle, "BackgroundColor3", Color3_fromRGB(180, 83, 9))
                             end
                             logLine("StopOnTier7 triggered -> pausing loop")
                         end
@@ -2083,34 +2155,34 @@ local function runMatchLoop()
                         local ping, pingAllowed = getPingText()
 
                         if hasShiny then
-                            title = string.format("SHINY DROP! %s - Anime Reborn", outcomeWord)
-                            color = 16766720 -- Gold
+                            title = string_format("SHINY DROP! %s - Anime Reborn", outcomeWord)
+                            color = 16766720
                             if ping ~= "" then
-                                contentText = ping .. " **SHINY DROP:** " .. table.concat(shinyDrops, ", ")
+                                contentText = ping .. " **SHINY DROP:** " .. table_concat(shinyDrops, ", ")
                                 allowedMentions = pingAllowed
                             end
                         elseif CONFIG.WebhookOnBeru and hasBeru then
-                            title = string.format("BERU DROP! %s - Anime Reborn", outcomeWord)
-                            color = 10181046 -- Purple
+                            title = string_format("BERU DROP! %s - Anime Reborn", outcomeWord)
+                            color = 10181046
                         elseif isWin then
                             title = "VICTORY - Anime Reborn"
-                            color = 0x57F287 -- PoloskaHub Emerald Green
+                            color = 0x57F287
                         else
                             title = "DEFEAT - Anime Reborn"
-                            color = 0xED4245 -- PoloskaHub Red
+                            color = 0xED4245
                         end
 
                         local embed = buildPoloskaMatchEmbed({
-                            prof = p,
-                            title = title,
+                            prof        = p,
+                            title       = title,
                             description = matchDesc,
-                            color = color,
+                            color       = color,
                             rewardsText = rewardsText,
-                            dropsText = dropsText,
-                            statsText = statsText,
+                            dropsText   = dropsText,
+                            statsText   = statsText,
                         })
                         local okWh, reasonWh = sendDiscordWebhookSync(embed, contentText, false, allowedMentions)
-                        logLine(string.format("EndGame Discord webhook (%s) -> %s", outcomeWord, okWh and "SENT!" or ("FAILED: " .. tostring(reasonWh))))
+                        logLine(string_format("EndGame Discord webhook (%s) -> %s", outcomeWord, okWh and "SENT!" or ("FAILED: " .. tostring(reasonWh))))
                     end
                 end)
                 if not okMain then
@@ -2121,48 +2193,42 @@ local function runMatchLoop()
                 if not alive then return end
                 if stopTriggeredByT7 then
                     if CONFIG.LobbyOnStop then
-                        task.wait(0.6)
+                        task_wait(0.6)
                         requestLobbyReturn("Tier 7 dropped (LobbyOnStop)")
                     end
                     return
                 end
                 if not CONFIG.Enabled then return end
 
-                -- Transition logic:
-                --   Victory + Portal match + have T6 portal -> Vote "Next" (triggers ChooseItem!)
-                --   Defeat or out of T6 portals -> LobbyTeleport
                 local p2 = getLocalProfile()
                 local nextUuid = pickBestPortalUUID(p2, nil)
                 local gameType = tostring(gsGet("GameType", "Portal"))
 
                 if won and gameType == "Portal" and nextUuid then
-                    -- Wait briefly for Votes.GameFinish to exist
                     local votesFolder = ReplicatedStorage:FindFirstChild("Votes")
-                    local gfEnd = os.clock() + 4.0
-                    while alive and os.clock() < gfEnd do
+                    local gfEnd = os_clock() + 4.0
+                    while alive and os_clock() < gfEnd do
                         if votesFolder and votesFolder:FindFirstChild("GameFinish") then
                             break
                         end
                         votesFolder = ReplicatedStorage:FindFirstChild("Votes")
-                        task.wait(0.15)
+                        task_wait(0.15)
                     end
-                    if alive and CONFIG.Enabled and voteEvent and voteEvent:IsA("RemoteEvent") then
+                    if alive and CONFIG.Enabled and voteEvent and voteEvent.ClassName == "RemoteEvent" then
                         nextVotedForRun = true
                         updateHud("Voting Next Portal...", "Waiting for ChooseItem picker")
                         logLine("Firing VoteEvent('GameFinish', 'Next')")
-                        pcall(function()
-                            voteEvent:FireServer("GameFinish", "Next")
-                        end)
+                        pcall(voteEvent.FireServer, voteEvent, "GameFinish", "Next")
                     end
                 elseif not won then
                     updateHud("Defeat -> Returning to Lobby", "Will reopen T6 portal from Lobby")
-                    task.wait(1.0)
+                    task_wait(1.0)
                     if alive and CONFIG.Enabled then
                         requestLobbyReturn("Defeat in Portal (Replay unavailable)")
                     end
                 elseif not nextUuid then
                     updateHud("No T6 Portals Left", "Returning to Lobby")
-                    task.wait(1.0)
+                    task_wait(1.0)
                     if alive and CONFIG.Enabled then
                         requestLobbyReturn("No T6 portals left after Victory")
                     end
@@ -2171,12 +2237,6 @@ local function runMatchLoop()
         end))
     end
 
-    -- 3. Background safety-net loop:
-    --    - Auto-vote StartVoteRequest before wave 1 (if CONFIG.AutoStart == true)
-    --    - Detect in-place match reset after ChooseItem succeeds
-    --    - Background T7 Inventory.Items diff watcher (catches T7 even if EndGame ever missed)
-    --    - Timeout fallback to LobbyTeleport if "Next" hangs
-    --    - Live HUD refresh
     local lastBgT7Scan = 0
     while alive do
         local p = getLocalProfile()
@@ -2199,40 +2259,37 @@ local function runMatchLoop()
             sawGameFinishedTrue = true
         end
 
-        -- Detect in-place reset to a new portal match (when Next + ChooseItem keeps same Match server)
         if runHandled and (not endGameWebhookBusy) then
             local flippedOff = sawGameFinishedTrue and (not gameFinished)
-            local pickedAndLive = chooseHandledForRun and (os.clock() - choosePickedAt >= 2.0) and (not gameFinished)
-            local waveDropped = (highestWaveSeen >= 2) and (curWave <= 1) and (not gameFinished) and ((os.clock() - runFinishedAt) >= 3.0)
+            local pickedAndLive = chooseHandledForRun and (os_clock() - choosePickedAt >= 2.0) and (not gameFinished)
+            local waveDropped = (highestWaveSeen >= 2) and (curWave <= 1) and (not gameFinished) and ((os_clock() - runFinishedAt) >= 3.0)
             if flippedOff or pickedAndLive or waveDropped then
                 resetRunState("GameFinished=false / Wave reset")
             end
         end
 
-        -- Auto-start match before Wave 1 (safe with in-game macro!)
         if CONFIG.Enabled and CONFIG.AutoStart and (not gameStarted) and (not gameFinished) and (not runHandled) then
             if packets and packets.StartVoteRequest and type(packets.StartVoteRequest.Fire) == "function" then
-                if os.clock() - lastStartVoteAt >= 2.0 then
-                    lastStartVoteAt = os.clock()
-                    pcall(function() packets.StartVoteRequest:Fire() end)
+                if os_clock() - lastStartVoteAt >= 2.0 then
+                    lastStartVoteAt = os_clock()
+                    pcall(packets.StartVoteRequest.Fire, packets.StartVoteRequest)
                 end
             end
         end
 
-        -- Background T7 inventory safety-net check (every 3s while not mid-EndGame webhook)
-        if p and t7SnapshotReady and (not endGameWebhookBusy) and (os.clock() - lastBgT7Scan >= 3.0) then
-            lastBgT7Scan = os.clock()
+        if p and t7SnapshotReady and (not endGameWebhookBusy) and (os_clock() - lastBgT7Scan >= 3.0) then
+            lastBgT7Scan = os_clock()
             local newT7s, _, t7Now = scanNewT7Portals(p)
             if #newT7s > 0 then
                 sessionT7Drops = sessionT7Drops + #newT7s
-                logLine(string.format("!!! [BG WATCHER] TIER 7 PORTAL DETECTED (+%d) — TOTAL T7: %d !!!", #newT7s, t7Now))
-                task.spawn(function()
+                logLine(string_format("!!! [BG WATCHER] TIER 7 PORTAL DETECTED (+%d) — TOTAL T7: %d !!!", #newT7s, t7Now))
+                task_spawn(function()
                     local dmgNow, killsNow = readMatchDamageAndKills()
                     sendTier7DropWebhookSync(newT7s, #newT7s, {
-                        prof = p,
-                        title = "TIER 7 DROP! - Anime Reborn",
-                        description = string.format("**Ruined Ant Cave** - Wave %d/%d - Inventory Watcher", curWave, maxWaves),
-                        statsText = table.concat({
+                        prof        = p,
+                        title       = "TIER 7 DROP! - Anime Reborn",
+                        description = string_format("**Ruined Ant Cave** - Wave %d/%d - Inventory Watcher", curWave, maxWaves),
+                        statsText   = table_concat({
                             "Damage: **" .. fmtInt(dmgNow) .. "**",
                             "Kills: **" .. fmtInt(killsNow) .. "**",
                             "Macro: `" .. getMacroLabel() .. "`",
@@ -2246,21 +2303,18 @@ local function runMatchLoop()
             end
         end
 
-        -- Safety timeout: if run finished and Next/ChooseItem didn't start a new portal within NextTimeoutSec
         if CONFIG.Enabled and runHandled and (not endGameWebhookBusy) and (not stopTriggeredByT7) then
-            local sinceEnd = os.clock() - runFinishedAt
+            local sinceEnd = os_clock() - runFinishedAt
             if sinceEnd >= CONFIG.NextTimeoutSec then
-                logLine(string.format("Next portal timeout (%.0fs since EndGame) -> fallback LobbyTeleport", sinceEnd))
+                logLine(string_format("Next portal timeout (%.0fs since EndGame) -> fallback LobbyTeleport", sinceEnd))
                 requestLobbyReturn("Next portal transition timeout")
             elseif nextVotedForRun and (not chooseHandledForRun) and sinceEnd >= 6.0 and sinceEnd < 8.0 then
-                -- Re-fire GameFinish Next once if server missed first vote
-                if voteEvent and voteEvent:IsA("RemoteEvent") then
-                    pcall(function() voteEvent:FireServer("GameFinish", "Next") end)
+                if voteEvent and voteEvent.ClassName == "RemoteEvent" then
+                    pcall(voteEvent.FireServer, voteEvent, "GameFinish", "Next")
                 end
             end
         end
 
-        -- Live HUD status update
         local t6c, t7c = getInventoryPortalCounts(p)
         local stateStr
         if not CONFIG.Enabled then
@@ -2270,36 +2324,36 @@ local function runMatchLoop()
         elseif not gameStarted then
             stateStr = CONFIG.AutoStart and "Voting Start... (macro ready)" or "Waiting for match start..."
         else
-            stateStr = string.format("Wave %d/%d · Macro Active", curWave, maxWaves)
+            stateStr = string_format("Wave %d/%d · Macro Active", curWave, maxWaves)
         end
 
-        local shortPortal = (portalName ~= "") and portalName:gsub("_RuinedAntCavePortal", " Ant") or "Ant Portal"
-        local detailStr = string.format(
+        local shortPortal = (portalName ~= "") and string_gsub(portalName, "_RuinedAntCavePortal", " Ant") or "Ant Portal"
+        local detailStr = string_format(
             "%s | Ch: %s\nT6 Left: %d | T7 Owned: %d (+%d)\nSession W:%d / L:%d · WH: %s",
             shortPortal, chStr, t6c, t7c, sessionT7Drops, sessionWins, sessionLosses,
-            getWebhookUrl() and "ON" or "OFF"
+            getWebhookUrl(false) and "ON" or "OFF"
         )
         updateHud(stateStr, detailStr)
 
-        task.wait(0.75)
+        task_wait(0.75)
     end
 end
 
--- ============================================================================
+--==============================================================================
 -- 9. ENTRYPOINT
--- ============================================================================
+--==============================================================================
 if CONFIG.LowRamMode then
     startLowRamGuard()
 end
 start3dGcPulseLoop()
 if CONFIG.Disable3DRender then
     setBlackoutVisible(true)
-    pcall(function() RunService:Set3dRenderingEnabled(false) end)
+    pcall(RunService.Set3dRenderingEnabled, RunService, false)
 end
 
 local pid = game.PlaceId
-logLine(string.format(
-    "Loaded v1.3 | PlaceId=%d | 3D=%s | LowRAM=%s | Webhook=%s | OnVictory=%s | OnDefeat=%s | OnlyFriends=%s | AutoStart=%s | StopOnT7=%s",
+logLine(string_format(
+    "Loaded v3.0 Unified | PlaceId=%d | 3D=%s | LowRAM=%s | Webhook=%s | OnVictory=%s | OnDefeat=%s | OnlyFriends=%s | AutoStart=%s | StopOnT7=%s",
     pid,
     CONFIG.Disable3DRender and "OFF" or "ON",
     tostring(CONFIG.LowRamMode),
@@ -2316,7 +2370,6 @@ if pid == PLACE_IDS.MATCH then
 elseif pid == PLACE_IDS.LOBBY or pid == PLACE_IDS.LOBBY_TEST then
     runLobbyLoop()
 else
-    -- Fallback detection by workspace/ReplicatedStorage structure
     if ReplicatedStorage:FindFirstChild("GameStore") and ReplicatedStorage:FindFirstChild("Packets") then
         runMatchLoop()
     else

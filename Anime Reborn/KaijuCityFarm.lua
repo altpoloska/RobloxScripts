@@ -1,9 +1,13 @@
+--!nocheck
+--!optimize 2
+--==============================================================================
+-- Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS (v3.0)
+-- Category : Farming & Raid Automation (175/175 Daily Beast Rerolls + Boss-Slayer)
+-- Target   : PlaceId 17046374415 (Lobby) / 87213590469285 (Match)
+-- Cleanup  : getgenv()._KAIJU_CITY_FARM_CLEANUP()
+-- Hotkeys  : [INS] Toggle HUD  |  [END] Unload & Restore 3D
+--==============================================================================
 --[[
-    Anime Reborn — Kaiju City (Beast Trials) Merged-Trunk Killbox + Ultra FPS Boost v2.15
-    Verified against:
-      - PlaceId 17046374415 (Lobby: SewerArea, SewerPods, BeastPackShop, FracturesShop, Quests, Codes)
-      - PlaceId 87213590469285 (Match: Kaiju City Act 1 Normal / Act 2 Nightmare, PlayQueue, Fractures)
-
     Tailored for your team (and auto-adapts to any hotbar order or unit swaps):
       Gohu [Instinct] (Miracle) · Gojo [Reborn] (Miracle)   · Taja [Evo] (Miracle)
       Yoti [Evo] (Miracle)      · Solo Woo [MONARCH] (Miracle) · Speedcart (Fortune)
@@ -39,34 +43,62 @@
       getgenv().webhook             = ""           -- Optional Discord webhook URL
       getgenv().discordUserId       = ""           -- Optional Discord User ID for Kafka/Core/Cap ping
       getgenv().hidePlayer          = true         -- Hide username in spoiler ||Name||
+      loadstring(game:HttpGet("https://raw.githubusercontent.com/altpoloska/RobloxScripts/main/Anime%20Reborn/KaijuCityFarm.lua"))()
 ]]
+
+local type, typeof, tonumber, tostring, next, pairs, ipairs, pcall, xpcall =
+    type, typeof, tonumber, tostring, next, pairs, ipairs, pcall, xpcall
+local math_min, math_max, math_floor, math_clamp, math_abs, math_sqrt, math_rad, math_cos, math_sin, math_random =
+    math.min, math.max, math.floor, math.clamp, math.abs, math.sqrt, math.rad, math.cos, math.sin, math.random
+local string_format, string_find, string_sub, string_lower, string_match, string_gsub, string_reverse =
+    string.format, string.find, string.sub, string.lower, string.match, string.gsub, string.reverse
+local table_insert, table_remove, table_clear, table_concat, table_sort =
+    table.insert, table.remove, table.clear, table.concat, table.sort
+local task_wait, task_spawn, task_defer, task_delay, os_clock, os_time, os_date =
+    task.wait, task.spawn, task.defer, task.delay, os.clock, os.time, os.date
+local Instance_new, Color3_fromRGB, UDim2_new, UDim2_fromOffset, UDim2_fromScale, UDim_new, Vector2_zero, Vector3_new, CFrame_new =
+    Instance.new, Color3.fromRGB, UDim2.new, UDim2.fromOffset, UDim2.fromScale, UDim.new, Vector2.zero, Vector3.new, CFrame.new
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
 
-local env = (getgenv and getgenv()) or _G
+local env = (type(getgenv) == "function" and getgenv()) or _G
 if type(env._KAIJU_CITY_FARM_CLEANUP) == "function" then
     pcall(env._KAIJU_CITY_FARM_CLEANUP)
+end
+
+local _cloneref = (type(cloneref) == "function" and cloneref)
+    or (type(env.cloneref) == "function" and env.cloneref)
+    or function(x) return x end
+local _setid      = setthreadidentity or setidentity or env.setthreadidentity or env.setidentity
+local _gethui     = gethui or env.gethui
+local _sethidden  = sethiddenproperty or env.sethiddenproperty
+local _appendfile = appendfile or env.appendfile
+local _destroy    = game.Destroy
+
+local function svc(name)
+    local ok, s = pcall(game.GetService, game, name)
+    return (ok and s and _cloneref(s)) or game:GetService(name)
 end
 
 -- ============================================================================
 -- SERVICES
 -- ============================================================================
-local Players           = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HttpService       = game:GetService("HttpService")
-local RunService        = game:GetService("RunService")
-local Workspace         = game:GetService("Workspace")
-local CoreGui           = game:GetService("CoreGui")
-local Lighting          = game:GetService("Lighting")
-local SoundService      = game:GetService("SoundService")
-local UserInputService  = game:GetService("UserInputService")
-local VirtualUser       = game:GetService("VirtualUser")
+local Players           = svc("Players")
+local ReplicatedStorage = svc("ReplicatedStorage")
+local HttpService       = svc("HttpService")
+local RunService        = svc("RunService")
+local Workspace         = svc("Workspace")
+local CoreGui           = svc("CoreGui")
+local Lighting          = svc("Lighting")
+local SoundService      = svc("SoundService")
+local UserInputService  = svc("UserInputService")
+local VirtualUser       = svc("VirtualUser")
 
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do
-    task.wait(0.1)
+    task_wait(0.05)
     LocalPlayer = Players.LocalPlayer
 end
 
@@ -79,89 +111,92 @@ local PLACE_IDS = {
     MATCH      = 87213590469285,
 }
 
-local function readBoolOpt(names, defaultVal)
-    for _, k in ipairs(names) do
-        local v = env[k]
-        if type(v) == "boolean" then return v end
+local CONFIG
+do
+    local function readBoolOpt(names, defaultVal)
+        for _, k in ipairs(names) do
+            local v = env[k]
+            if type(v) == "boolean" then return v end
+        end
+        return defaultVal
     end
-    return defaultVal
-end
 
-local function readStrOpt(names, defaultVal)
-    for _, k in ipairs(names) do
-        local v = env[k]
-        if type(v) == "string" and v ~= "" then return v end
+    local function readStrOpt(names, defaultVal)
+        for _, k in ipairs(names) do
+            local v = env[k]
+            if type(v) == "string" and v ~= "" then return v end
+        end
+        return defaultVal
     end
-    return defaultVal
-end
 
-local function readNumOpt(names, defaultVal)
-    for _, k in ipairs(names) do
-        local v = tonumber(env[k])
-        if v then return v end
+    local function readNumOpt(names, defaultVal)
+        for _, k in ipairs(names) do
+            local v = tonumber(env[k])
+            if v then return v end
+        end
+        return defaultVal
     end
-    return defaultVal
-end
 
-local disable3dInit = readBoolOpt({ "disable3d", "Disable3D", "disable3D", "Disable3DRender" }, false)
-local lowRamExplicit = nil
-for _, k in ipairs({ "lowRam", "LowRam", "lowRAM", "LowRamMode" }) do
-    if type(env[k]) == "boolean" then
-        lowRamExplicit = env[k]
-        break
+    local disable3dInit = readBoolOpt({ "disable3d", "Disable3D", "disable3D", "Disable3DRender" }, false)
+    local lowRamExplicit = nil
+    for _, k in ipairs({ "lowRam", "LowRam", "lowRAM", "LowRamMode" }) do
+        if type(env[k]) == "boolean" then
+            lowRamExplicit = env[k]
+            break
+        end
     end
-end
 
-local strategyRaw = string.lower(readStrOpt({ "strategy", "Strategy" }, "Killbox"))
-local strategyMode = "Killbox"
-if strategyRaw == "safe" then
-    strategyMode = "Safe"
-elseif strategyRaw == "splitspawn" or strategyRaw == "split" then
-    strategyMode = "SplitSpawn"
-end
+    local strategyRaw = string_lower(readStrOpt({ "strategy", "Strategy" }, "Killbox"))
+    local strategyMode = "Killbox"
+    if strategyRaw == "safe" then
+        strategyMode = "Safe"
+    elseif strategyRaw == "splitspawn" or strategyRaw == "split" then
+        strategyMode = "SplitSpawn"
+    end
 
-local CONFIG = {
-    Enabled             = true,
-    Strategy            = strategyMode,
-    FarmDailyRerolls    = readBoolOpt({ "farmDailyRerolls", "FarmDailyRerolls", "autoDailyRerolls", "AutoDailyRerolls" }, true),
-    AfterDailyCap       = readStrOpt({ "afterDailyCap", "AfterDailyCap" }, "Nightmare"),
-    Difficulty          = readStrOpt({ "difficulty", "Difficulty", "kaijuDifficulty" }, "Nightmare"),
-    KaijuClass          = readStrOpt({ "kaijuClass", "KaijuClass", "class", "Class" }, "Commander"),
-    CommanderTarget     = readStrOpt({ "commanderTarget", "CommanderTarget" }, "Gojo"),
-    AutoChaos           = readBoolOpt({ "autoChaos", "AutoChaos", "chaosMode", "ChaosMode" }, true),
-    ChaosStartWave      = readNumOpt({ "chaosStartWave", "ChaosStartWave" }, (strategyMode == "Safe") and 3 or ((strategyMode == "Killbox") and 1 or 2)),
-    ChaosStopWave       = readNumOpt({ "chaosStopWave", "ChaosStopWave" }, 30),
-    SkipSlowers         = readBoolOpt({ "skipSlowers", "SkipSlowers" }, false),
-    SkipGoldenMushroom  = readBoolOpt({ "skipGoldenMushroom", "SkipGoldenMushroom" }, false),
-    AutoSkip            = readBoolOpt({ "autoSkip", "AutoSkip" }, true),
-    AutoStart           = readBoolOpt({ "autoStart", "AutoStart" }, true),
-    AutoReplay          = readBoolOpt({ "autoReplay", "AutoReplay" }, true),
-    AutoMushrooms       = readBoolOpt({ "autoMushrooms", "AutoMushrooms" }, true),
-    AutoSuit            = readBoolOpt({ "autoSuit", "AutoSuit" }, true),
-    AutoAbilities       = readBoolOpt({ "autoAbilities", "AutoAbilities" }, true),
-    AutoClaimQuests     = readBoolOpt({ "autoClaimQuests", "AutoClaimQuests" }, true),
-    AutoCodes           = readBoolOpt({ "autoCodes", "AutoCodes" }, true),
-    AutoBuyGoldPacks    = readBoolOpt({ "autoBuyGoldPacks", "AutoBuyGoldPacks" }, true),
-    AutoBuyGoldMerchant = readBoolOpt({ "autoBuyGoldMerchant", "AutoBuyGoldMerchant" }, true),
-    AutoBuyGoldDetour   = readBoolOpt({ "autoBuyGoldLobbyDetour", "AutoBuyGoldLobbyDetour", "autoBuyGoldDetour", "AutoBuyGoldDetour" }, true),
-    AutoBuyShopCrystals = readBoolOpt({ "autoBuyShopCrystals", "AutoBuyShopCrystals" }, false),
-    WebhookUrl          = readStrOpt({ "webhook", "Webhook", "webhookUrl", "WebhookUrl" }, ""),
-    DiscordUserId       = readStrOpt({ "discordUserId", "DiscordUserId" }, ""),
-    PingText            = readStrOpt({ "ping", "Ping" }, "@everyone"),
-    HidePlayer          = readBoolOpt({ "hidePlayer", "HidePlayer" }, true),
-    WebhookOnVictory    = readBoolOpt({ "webhookOnVictory", "WebhookOnVictory" }, true),
-    WebhookOnDefeat     = readBoolOpt({ "webhookOnDefeat", "WebhookOnDefeat" }, true),
-    Disable3DRender     = disable3dInit,
-    LowRamMode          = (lowRamExplicit == true) or ((lowRamExplicit ~= false) and disable3dInit),
-    FpsBoost            = readBoolOpt({ "fpsBoost", "FpsBoost", "ultraFpsBoost", "UltraFpsBoost" }, true),
-    HideEnemies         = readBoolOpt({ "hideEnemies", "HideEnemies", "removeEnemies", "RemoveEnemies" }, true),
-    HideMap             = readBoolOpt({ "hideMap", "HideMap", "stripMap", "StripMap" }, true),
-    HideUnitVisuals     = readBoolOpt({ "hideUnitVisuals", "HideUnitVisuals" }, true),
-    GcPulseOffSeconds   = readNumOpt({ "gcPulseOffSec", "gcPulseOffSeconds" }, 8.0),
-    GcPulseFrames       = readNumOpt({ "gcPulseFrames" }, 10),
-    LogToFile           = readBoolOpt({ "logToFile", "LogToFile" }, false),
-    LogFileName         = "kaiju_city_farm_log.txt",
-}
+    CONFIG = {
+        Enabled             = true,
+        Strategy            = strategyMode,
+        FarmDailyRerolls    = readBoolOpt({ "farmDailyRerolls", "FarmDailyRerolls", "autoDailyRerolls", "AutoDailyRerolls" }, true),
+        AfterDailyCap       = readStrOpt({ "afterDailyCap", "AfterDailyCap" }, "Nightmare"),
+        Difficulty          = readStrOpt({ "difficulty", "Difficulty", "kaijuDifficulty" }, "Nightmare"),
+        KaijuClass          = readStrOpt({ "kaijuClass", "KaijuClass", "class", "Class" }, "Commander"),
+        CommanderTarget     = readStrOpt({ "commanderTarget", "CommanderTarget" }, "Gojo"),
+        AutoChaos           = readBoolOpt({ "autoChaos", "AutoChaos", "chaosMode", "ChaosMode" }, true),
+        ChaosStartWave      = readNumOpt({ "chaosStartWave", "ChaosStartWave" }, (strategyMode == "Safe") and 3 or ((strategyMode == "Killbox") and 1 or 2)),
+        ChaosStopWave       = readNumOpt({ "chaosStopWave", "ChaosStopWave" }, 30),
+        SkipSlowers         = readBoolOpt({ "skipSlowers", "SkipSlowers" }, false),
+        SkipGoldenMushroom  = readBoolOpt({ "skipGoldenMushroom", "SkipGoldenMushroom" }, false),
+        AutoSkip            = readBoolOpt({ "autoSkip", "AutoSkip" }, true),
+        AutoStart           = readBoolOpt({ "autoStart", "AutoStart" }, true),
+        AutoReplay          = readBoolOpt({ "autoReplay", "AutoReplay" }, true),
+        AutoMushrooms       = readBoolOpt({ "autoMushrooms", "AutoMushrooms" }, true),
+        AutoSuit            = readBoolOpt({ "autoSuit", "AutoSuit" }, true),
+        AutoAbilities       = readBoolOpt({ "autoAbilities", "AutoAbilities" }, true),
+        AutoClaimQuests     = readBoolOpt({ "autoClaimQuests", "AutoClaimQuests" }, true),
+        AutoCodes           = readBoolOpt({ "autoCodes", "AutoCodes" }, true),
+        AutoBuyGoldPacks    = readBoolOpt({ "autoBuyGoldPacks", "AutoBuyGoldPacks" }, true),
+        AutoBuyGoldMerchant = readBoolOpt({ "autoBuyGoldMerchant", "AutoBuyGoldMerchant" }, true),
+        AutoBuyGoldDetour   = readBoolOpt({ "autoBuyGoldLobbyDetour", "AutoBuyGoldLobbyDetour", "autoBuyGoldDetour", "AutoBuyGoldDetour" }, true),
+        AutoBuyShopCrystals = readBoolOpt({ "autoBuyShopCrystals", "AutoBuyShopCrystals" }, false),
+        WebhookUrl          = readStrOpt({ "webhook", "Webhook", "webhookUrl", "WebhookUrl" }, ""),
+        DiscordUserId       = readStrOpt({ "discordUserId", "DiscordUserId" }, ""),
+        PingText            = readStrOpt({ "ping", "Ping" }, "@everyone"),
+        HidePlayer          = readBoolOpt({ "hidePlayer", "HidePlayer" }, true),
+        WebhookOnVictory    = readBoolOpt({ "webhookOnVictory", "WebhookOnVictory" }, true),
+        WebhookOnDefeat     = readBoolOpt({ "webhookOnDefeat", "WebhookOnDefeat" }, true),
+        Disable3DRender     = disable3dInit,
+        LowRamMode          = (lowRamExplicit == true) or ((lowRamExplicit ~= false) and disable3dInit),
+        FpsBoost            = readBoolOpt({ "fpsBoost", "FpsBoost", "ultraFpsBoost", "UltraFpsBoost" }, true),
+        HideEnemies         = readBoolOpt({ "hideEnemies", "HideEnemies", "removeEnemies", "RemoveEnemies" }, true),
+        HideMap             = readBoolOpt({ "hideMap", "HideMap", "stripMap", "StripMap" }, true),
+        HideUnitVisuals     = readBoolOpt({ "hideUnitVisuals", "HideUnitVisuals" }, true),
+        GcPulseOffSeconds   = readNumOpt({ "gcPulseOffSec", "gcPulseOffSeconds" }, 8.0),
+        GcPulseFrames       = readNumOpt({ "gcPulseFrames" }, 10),
+        LogToFile           = readBoolOpt({ "logToFile", "LogToFile" }, false),
+        LogFileName         = "kaiju_city_farm_log.txt",
+    }
+end
 
 if CONFIG.LowRamMode or CONFIG.FpsBoost then
     pcall(function()
@@ -319,29 +354,83 @@ local STATE = {
     LastTickError        = "",
 }
 
+local _uiCache = setmetatable({}, { __mode = "k" })
+local function setProp(inst, prop, val)
+    local c = _uiCache[inst]
+    if not c then
+        c = {}
+        _uiCache[inst] = c
+    end
+    if c[prop] ~= val then
+        c[prop] = val
+        inst[prop] = val
+    end
+end
+
+local function resolveGuiParent()
+    if type(_gethui) == "function" then
+        local ok, h = pcall(_gethui)
+        if ok and typeof(h) == "Instance" then return h end
+    end
+    local okC, cg = pcall(function() return CoreGui.Name and CoreGui end)
+    if okC and cg then return cg end
+    return LocalPlayer:WaitForChild("PlayerGui", 5)
+end
+
+local TRAIT_DISPLAY_MAP = {
+    ["Miracle A"] = "Miracle I",
+    ["Miracle B"] = "Miracle II",
+    ["Miracle C"] = "Miracle III",
+    ["Miracle D"] = "Miracle IV",
+    ["Agile1"]    = "Agile I",
+    ["Agile2"]    = "Agile II",
+    ["Agile3"]    = "Agile III",
+    ["Sniper1"]   = "Sniper I",
+    ["Sniper2"]   = "Sniper II",
+    ["Sniper3"]   = "Sniper III",
+    ["Warrior1"]  = "Warrior I",
+    ["Warrior2"]  = "Warrior II",
+    ["Warrior3"]  = "Warrior III",
+}
+
+local function formatTraitsList(traitsTbl)
+    if type(traitsTbl) ~= "table" or #traitsTbl == 0 then return "" end
+    if #traitsTbl == 1 then
+        local t0 = tostring(traitsTbl[1] or "")
+        return TRAIT_DISPLAY_MAP[t0] or t0
+    end
+    local out = {}
+    for i = 1, #traitsTbl do
+        local t = tostring(traitsTbl[i] or "")
+        out[i] = TRAIT_DISPLAY_MAP[t] or t
+    end
+    return table_concat(out, ", ")
+end
+
 local function trackConn(c)
-    if c then table.insert(connections, c) end
+    if c then table_insert(connections, c) end
     return c
 end
 
 local function logLine(msg)
-    local line = string.format("[%s][KaijuFarm] %s", os.date("%H:%M:%S"), tostring(msg))
+    local line = string_format("[%s][KaijuFarm] %s", os_date("%H:%M:%S"), tostring(msg))
     STATE.LastStatus = tostring(msg)
     pcall(print, line)
-    if CONFIG.LogToFile and appendfile then
-        pcall(appendfile, CONFIG.LogFileName, line .. "\n")
+    if CONFIG.LogToFile and type(_appendfile) == "function" then
+        pcall(_appendfile, CONFIG.LogFileName, line .. "\n")
     end
 end
 
 local function cleanup()
+    if not alive then return end
     alive = false
-    for _, c in ipairs(connections) do
-        pcall(function() c:Disconnect() end)
+    for i = 1, #connections do
+        pcall(connections[i].Disconnect, connections[i])
     end
-    table.clear(connections)
-    pcall(function() RunService:Set3dRenderingEnabled(true) end)
-    if hudGui then pcall(function() hudGui:Destroy() end) end
-    if blackoutGui then pcall(function() blackoutGui:Destroy() end) end
+    table_clear(connections)
+    pcall(RunService.Set3dRenderingEnabled, RunService, true)
+    if hudGui then pcall(_destroy, hudGui) end
+    if blackoutGui then pcall(_destroy, blackoutGui) end
     hudGui = nil
     blackoutGui = nil
     env._KAIJU_CITY_FARM_CLEANUP = nil
@@ -353,7 +442,7 @@ pcall(function()
     trackConn(LocalPlayer.Idled:Connect(function()
         pcall(function()
             VirtualUser:CaptureController()
-            VirtualUser:ClickButton2(Vector2.new(0, 0))
+            VirtualUser:ClickButton2(Vector2_zero)
         end)
     end))
 end)
@@ -363,30 +452,30 @@ end)
 -- ============================================================================
 local function ensureBlackoutGui()
     if blackoutGui and blackoutGui.Parent then return blackoutGui end
-    local sg = Instance.new("ScreenGui")
+    local sg = Instance_new("ScreenGui")
     sg.Name = "KaijuFarmBlackout"
     sg.IgnoreGuiInset = true
     sg.ResetOnSpawn = false
-    sg.DisplayOrder = 50
-    local bg = Instance.new("Frame")
-    bg.Size = UDim2.fromScale(1, 1)
-    bg.BackgroundColor3 = Color3.fromRGB(8, 8, 12)
+    sg.DisplayOrder = 9990
+    sg:SetAttribute("_AR_PROTECTED_GUI", true)
+    local bg = Instance_new("Frame")
+    bg.Name = "Frame"
+    bg.Size = UDim2_fromScale(1, 1)
+    bg.BackgroundColor3 = Color3_fromRGB(8, 10, 15)
     bg.BorderSizePixel = 0
     bg.Parent = sg
-    local lbl = Instance.new("TextLabel")
+    local lbl = Instance_new("TextLabel")
     lbl.Name = "Status"
-    lbl.Size = UDim2.new(0.8, 0, 0, 80)
-    lbl.Position = UDim2.new(0.1, 0, 0.45, 0)
+    lbl.Size = UDim2_new(0.8, 0, 0, 80)
+    lbl.Position = UDim2_new(0.1, 0, 0.45, 0)
     lbl.BackgroundTransparency = 1
     lbl.Font = Enum.Font.GothamBold
-    lbl.TextSize = 20
-    lbl.TextColor3 = Color3.fromRGB(210, 175, 255)
+    lbl.TextSize = 18
+    lbl.TextColor3 = Color3_fromRGB(148, 163, 184)
     lbl.Text = "Kaiju City Farm — 3D Render OFF (Click 3D button in HUD to restore)"
     lbl.Parent = bg
-    pcall(function() sg.Parent = CoreGui end)
-    if not sg.Parent then
-        pcall(function() sg.Parent = LocalPlayer:WaitForChild("PlayerGui", 5) end)
-    end
+    local parent = resolveGuiParent()
+    if parent then sg.Parent = parent end
     blackoutGui = sg
     return sg
 end
@@ -395,74 +484,86 @@ local function apply3dRenderState(disabled)
     CONFIG.Disable3DRender = disabled and true or false
     if CONFIG.Disable3DRender then
         ensureBlackoutGui().Enabled = true
-        pcall(function() RunService:Set3dRenderingEnabled(false) end)
+        pcall(RunService.Set3dRenderingEnabled, RunService, false)
     else
         if blackoutGui then blackoutGui.Enabled = false end
-        pcall(function() RunService:Set3dRenderingEnabled(true) end)
+        pcall(RunService.Set3dRenderingEnabled, RunService, true)
     end
 end
 
--- Ghost-Shell Enemy Stripper (0 triangles, 0 bone skinning, 0 billboards, ZERO errors!):
--- Verified against ReplicatedStorage.EnemyClient.Movement: Movement ONLY moves Body.HumanoidRootPart!
--- Keeping an invisible HumanoidRootPart preserves 100% live boss coordinates for our W30 ability trigger!
+local DESTROY_UNIT_VIS_CLASSES = {
+    ParticleEmitter = true, Beam = true, Trail = true, Fire = true, Smoke = true,
+    Sparkles = true, Highlight = true, PointLight = true, SpotLight = true,
+    SurfaceLight = true, Decal = true, Texture = true, SurfaceAppearance = true,
+    BillboardGui = true, SurfaceGui = true, Accessory = true, Shirt = true, Pants = true, ShirtGraphic = true,
+}
+
+local DESTROY_MAP_VIS_CLASSES = {
+    Decal = true, Texture = true, SurfaceAppearance = true,
+    ParticleEmitter = true, Beam = true, Trail = true,
+    Fire = true, Smoke = true, Sparkles = true,
+    PointLight = true, SpotLight = true, SurfaceLight = true,
+}
+
+-- Ghost-Shell Enemy Stripper (zero-closure O(1) class checks, 0 triangles, 0 bone skinning!)
 local function stripEnemyModelToGhostShell(model)
     if not (model and model.Parent) then return end
-    -- Stop all skeletal animation tracks first, then destroy Animator (huge CPU savings on 250 Chaos mobs!)
-    for _, d in ipairs(model:GetDescendants()) do
-        if d:IsA("Animator") then
-            pcall(function()
-                for _, tr in ipairs(d:GetPlayingAnimationTracks()) do
-                    pcall(function() tr:Stop(0) end)
-                end
-            end)
-            pcall(function() d:Destroy() end)
+    local desc = model:GetDescendants()
+    for i = 1, #desc do
+        local d = desc[i]
+        if d.ClassName == "Animator" then
+            local okT, tracks = pcall(d.GetPlayingAnimationTracks, d)
+            if okT and type(tracks) == "table" then
+                for j = 1, #tracks do pcall(tracks[j].Stop, tracks[j], 0) end
+            end
+            pcall(_destroy, d)
         end
     end
-    for _, ch in ipairs(model:GetChildren()) do
+    local children = model:GetChildren()
+    for i = 1, #children do
+        local ch = children[i]
         if ch.Name == "HumanoidRootPart" and ch:IsA("BasePart") then
-            pcall(function()
-                ch.Transparency = 1
-                ch.CastShadow = false
-                ch.CanCollide = false
-                ch.CanTouch = false
-                ch.CanQuery = false
-            end)
-            for _, sub in ipairs(ch:GetChildren()) do
-                if sub:IsA("BillboardGui") or sub:IsA("SurfaceGui") then
-                    pcall(function() sub.Enabled = false end)
+            ch.Transparency = 1
+            ch.CastShadow = false
+            ch.CanCollide = false
+            ch.CanTouch = false
+            ch.CanQuery = false
+            local subs = ch:GetChildren()
+            for j = 1, #subs do
+                local sub = subs[j]
+                local sCls = sub.ClassName
+                if sCls == "BillboardGui" or sCls == "SurfaceGui" then
+                    sub.Enabled = false
                 else
-                    pcall(function() sub:Destroy() end)
+                    pcall(_destroy, sub)
                 end
             end
         elseif ch.Name ~= "AnimationController" then
-            pcall(function() ch:Destroy() end)
+            pcall(_destroy, ch)
         end
     end
 end
 
 local function stripVisualModel(model)
     if not (model and model.Parent) then return end
-    for _, d in ipairs(model:GetDescendants()) do
-        if d:IsA("Animator") then
-            pcall(function()
-                for _, tr in ipairs(d:GetPlayingAnimationTracks()) do
-                    pcall(function() tr:Stop(0) end)
-                end
-                d:Destroy()
-            end)
-        elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("Fire") or d:IsA("Smoke")
-            or d:IsA("Sparkles") or d:IsA("Highlight") or d:IsA("PointLight") or d:IsA("SpotLight")
-            or d:IsA("SurfaceLight") or d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance")
-            or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("Accessory") or d:IsA("Clothing") then
-            pcall(function() d:Destroy() end)
+    local desc = model:GetDescendants()
+    for i = 1, #desc do
+        local d = desc[i]
+        local cls = d.ClassName
+        if cls == "Animator" then
+            local okT, tracks = pcall(d.GetPlayingAnimationTracks, d)
+            if okT and type(tracks) == "table" then
+                for j = 1, #tracks do pcall(tracks[j].Stop, tracks[j], 0) end
+            end
+            pcall(_destroy, d)
+        elseif DESTROY_UNIT_VIS_CLASSES[cls] or d:IsA("Clothing") then
+            pcall(_destroy, d)
         elseif d:IsA("BasePart") then
-            pcall(function()
-                d.Transparency = 1
-                d.CastShadow = false
-                d.CanCollide = false
-                d.CanTouch = false
-                d.CanQuery = false
-            end)
+            d.Transparency = 1
+            d.CastShadow = false
+            d.CanCollide = false
+            d.CanTouch = false
+            d.CanQuery = false
         end
     end
 end
@@ -471,34 +572,33 @@ local function applyUltraFpsBoost()
     local boostOn = CONFIG.FpsBoost or CONFIG.LowRamMode
     if not boostOn then return end
 
-    -- 1. Minimum GPU lighting + graphics quality Level01
     pcall(function()
         Lighting.GlobalShadows = false
         Lighting.FogEnd = 9e9
         Lighting.FogStart = 9e9
         Lighting.Brightness = 1
-        for _, eff in ipairs(Lighting:GetChildren()) do
+        local children = Lighting:GetChildren()
+        for i = 1, #children do
+            local eff = children[i]
             if eff:IsA("PostEffect") then
                 eff.Enabled = false
-            elseif eff:IsA("Atmosphere") or eff:IsA("Clouds") or eff:IsA("Sky") then
-                pcall(function() eff:Destroy() end)
+            elseif eff.ClassName == "Atmosphere" or eff.ClassName == "Clouds" or eff.ClassName == "Sky" then
+                pcall(_destroy, eff)
             end
         end
-        if type(sethiddenproperty) == "function" then
-            pcall(sethiddenproperty, Lighting, "Technology", Enum.Technology.Compatibility)
+        if type(_sethidden) == "function" then
+            pcall(_sethidden, Lighting, "Technology", Enum.Technology.Compatibility)
         end
         pcall(function()
             settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
         end)
     end)
 
-    -- 2. Match-only aggressive workspace strip (NEVER touches Lobby SewerArea/Pods, GroundPlacements, AirPlacements, MultiPath, KaijuInfestation, UnitsPlaced, or NPC!)
     local inMatch = (game.PlaceId == PLACE_IDS.MATCH) or (ReplicatedStorage:FindFirstChild("KaijuRaid") ~= nil)
     if not inMatch then return end
 
-    -- 2A. Strip ~7,400 decorative map/debris/terrain parts while preserving Map.Parts floor collision!
     if CONFIG.HideMap then
-        task.spawn(function()
+        task_spawn(function()
             pcall(function()
                 local ter = Workspace:FindFirstChildOfClass("Terrain")
                 if ter then ter:Clear() end
@@ -506,50 +606,42 @@ local function applyUltraFpsBoost()
             for _, topName in ipairs({ "Debris", "ArrowPath", "IC_WeatherFX", "RangeIndicators", "Visualize", "Temp", "BindingVowsTrainArrows", "SecretTrailNPCs" }) do
                 local f = Workspace:FindFirstChild(topName)
                 if f then
-                    for _, ch in ipairs(f:GetChildren()) do
-                        pcall(function() ch:Destroy() end)
-                    end
+                    local children = f:GetChildren()
+                    for i = 1, #children do pcall(_destroy, children[i]) end
                 end
             end
             local mapFolder = Workspace:FindFirstChild("Map")
             if mapFolder then
-                -- Hide Map visuals via Transparency = 1 (0 GPU draw calls, while keeping Map.Portals / Map.PathTiles / Map.Parts
-                -- intact so KaijuRaid wave-10/20/Restart & PlacementCheck never throw nil errors!)
+                local flatMat = Enum.Material.SmoothPlastic
                 local list = mapFolder:GetDescendants()
                 for i = 1, #list do
                     if not alive then break end
                     local d = list[i]
                     if d and d.Parent then
-                        if d:IsA("BasePart") then
-                            pcall(function()
-                                d.Transparency = 1
-                                d.CastShadow = false
-                                d.Material = Enum.Material.SmoothPlastic
-                                d.Reflectance = 0
-                            end)
-                        elseif d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance")
-                            or d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail")
-                            or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles")
-                            or d:IsA("PointLight") or d:IsA("SpotLight") or d:IsA("SurfaceLight") then
-                            pcall(function() d:Destroy() end)
+                        if DESTROY_MAP_VIS_CLASSES[d.ClassName] then
+                            pcall(_destroy, d)
+                        elseif d:IsA("BasePart") then
+                            d.Transparency = 1
+                            d.CastShadow = false
+                            d.Material = flatMat
+                            d.Reflectance = 0
                         end
                     end
-                    if (i % 400) == 0 then task.wait() end
+                    if (i % 500) == 0 then task_wait() end
                 end
             end
         end)
     end
 
-    -- 2B. Ghost-Shell Enemy Stripper on NPC_Client_Models & AllyNPC_Client_Models (eliminates 250 animated Chaos meshes!)
     if CONFIG.HideEnemies then
         local function hookEnemyFolder(folderName)
             local function attach(folder)
-                for _, ch in ipairs(folder:GetChildren()) do
-                    task.defer(stripEnemyModelToGhostShell, ch)
+                local children = folder:GetChildren()
+                for i = 1, #children do
+                    task_defer(stripEnemyModelToGhostShell, children[i])
                 end
                 trackConn(folder.ChildAdded:Connect(function(ch)
-                    -- Wait 0.06s so EnemyClient.Enemy:Initialize() finishes cleanly with zero nil errors, then strip!
-                    task.delay(0.06, function()
+                    task_delay(0.06, function()
                         if alive and (CONFIG.HideEnemies or CONFIG.FpsBoost) then
                             stripEnemyModelToGhostShell(ch)
                         end
@@ -560,7 +652,7 @@ local function applyUltraFpsBoost()
             if existing then
                 attach(existing)
             else
-                task.spawn(function()
+                task_spawn(function()
                     local f = Workspace:WaitForChild(folderName, 15)
                     if alive and f then attach(f) end
                 end)
@@ -570,14 +662,14 @@ local function applyUltraFpsBoost()
         hookEnemyFolder("AllyNPC_Client_Models")
     end
 
-    -- 2C. Strip heavy unit visual models (UnitVisuals only — NEVER touches UnitsPlaced server data/attributes!)
     if CONFIG.HideUnitVisuals then
         local function attachUnitVis(folder)
-            for _, ch in ipairs(folder:GetChildren()) do
-                task.defer(stripVisualModel, ch)
+            local children = folder:GetChildren()
+            for i = 1, #children do
+                task_defer(stripVisualModel, children[i])
             end
             trackConn(folder.ChildAdded:Connect(function(ch)
-                task.delay(0.12, function()
+                task_delay(0.12, function()
                     if alive and CONFIG.HideUnitVisuals then
                         stripVisualModel(ch)
                     end
@@ -588,36 +680,38 @@ local function applyUltraFpsBoost()
         if uv then
             attachUnitVis(uv)
         else
-            task.spawn(function()
+            task_spawn(function()
                 local f = Workspace:WaitForChild("UnitVisuals", 15)
                 if alive and f then attachUnitVis(f) end
             end)
         end
     end
 
-    -- 2D. Instant VFX / Effects / DamageNumbers destroyer
     for _, vfxName in ipairs({ "Effects", "Debris", "Temp", "Visualize", "RangeIndicators" }) do
         local f = Workspace:FindFirstChild(vfxName)
         if f then
-            for _, ch in ipairs(f:GetChildren()) do pcall(function() ch:Destroy() end) end
+            local children = f:GetChildren()
+            for i = 1, #children do pcall(_destroy, children[i]) end
             trackConn(f.ChildAdded:Connect(function(ch)
-                task.defer(function() pcall(function() ch:Destroy() end) end)
+                task_defer(function()
+                    if alive and ch and ch.Parent then pcall(_destroy, ch) end
+                end)
             end))
         end
     end
     local dmgNums = Workspace:FindFirstChild("DamageNumbers")
     if dmgNums then
-        for _, ch in ipairs(dmgNums:GetDescendants()) do
-            if ch:IsA("BillboardGui") then pcall(function() ch.Enabled = false end) end
+        local desc = dmgNums:GetDescendants()
+        for i = 1, #desc do
+            if desc[i].ClassName == "BillboardGui" then desc[i].Enabled = false end
         end
         trackConn(dmgNums.DescendantAdded:Connect(function(ch)
-            if ch:IsA("BillboardGui") then pcall(function() ch.Enabled = false end) end
+            if alive and ch.ClassName == "BillboardGui" then ch.Enabled = false end
         end))
     end
 
-    -- 2E. Disable purely-decorative client FX LocalScripts (NEVER touches ClientUnitHandler, KaijuRaid, or MatchHud!)
-    task.spawn(function()
-        task.wait(1.5)
+    task_spawn(function()
+        task_wait(1.5)
         local fxScriptNames = {
             SoulMovesFX = true, SoulPassiveFX = true, KaijuPassivesFX = true,
             KaijuCorpsFX = true, BeastFX = true, BaraFX = true,
@@ -625,18 +719,22 @@ local function applyUltraFpsBoost()
         }
         local ps = LocalPlayer:FindFirstChild("PlayerScripts")
         if ps then
-            for _, d in ipairs(ps:GetDescendants()) do
-                if d:IsA("LocalScript") and fxScriptNames[d.Name] then
-                    pcall(function() d.Disabled = true end)
+            local desc = ps:GetDescendants()
+            for i = 1, #desc do
+                local d = desc[i]
+                if d.ClassName == "LocalScript" and fxScriptNames[d.Name] then
+                    d.Disabled = true
                 end
             end
         end
         local pg = LocalPlayer:FindFirstChild("PlayerGui")
         local lgs = pg and pg:FindFirstChild("LocalGUIServices")
         if lgs then
-            for _, d in ipairs(lgs:GetDescendants()) do
-                if d:IsA("LocalScript") and fxScriptNames[d.Name] then
-                    pcall(function() d.Disabled = true end)
+            local desc = lgs:GetDescendants()
+            for i = 1, #desc do
+                local d = desc[i]
+                if d.ClassName == "LocalScript" and fxScriptNames[d.Name] then
+                    d.Disabled = true
                 end
             end
         end
@@ -645,36 +743,21 @@ end
 
 local function startGcPulseAndLowRam()
     applyUltraFpsBoost()
-    if CONFIG.LowRamMode or CONFIG.FpsBoost then
-        task.spawn(function()
-            while alive do
-                for _, folderName in ipairs({ "Effects", "Debris", "Temp", "Visualize" }) do
-                    local f = Workspace:FindFirstChild(folderName)
-                    if f then
-                        for _, ch in ipairs(f:GetChildren()) do
-                            pcall(function() ch:Destroy() end)
-                        end
-                    end
-                end
-                task.wait(5)
-            end
-        end)
-    end
-    task.spawn(function()
+    task_spawn(function()
         while alive do
             if CONFIG.Disable3DRender then
-                task.wait(CONFIG.GcPulseOffSeconds)
+                task_wait(CONFIG.GcPulseOffSeconds)
                 if alive and CONFIG.Disable3DRender then
-                    pcall(function() RunService:Set3dRenderingEnabled(true) end)
+                    pcall(RunService.Set3dRenderingEnabled, RunService, true)
                     for _ = 1, CONFIG.GcPulseFrames do
                         RunService.RenderStepped:Wait()
                     end
                     if alive and CONFIG.Disable3DRender then
-                        pcall(function() RunService:Set3dRenderingEnabled(false) end)
+                        pcall(RunService.Set3dRenderingEnabled, RunService, false)
                     end
                 end
             else
-                task.wait(1.0)
+                task_wait(1.0)
             end
         end
     end)
@@ -697,52 +780,62 @@ local function isLobbyPlace()
     return ReplicatedStorage:FindFirstChild("KaijuRaid") == nil
 end
 
-local _cachedProfile = nil
-local _profileLoading = false
-local _profileLastTry = 0
-local function getLocalProfile()
-    if _cachedProfile then return _cachedProfile end
-    if _profileLoading or (os.clock() - _profileLastTry) < 2.0 then return nil end
-    _profileLoading = true
-    _profileLastTry = os.clock()
-    task.spawn(function()
-        local ok, res = pcall(function()
-            local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 5)
-            local mod = libs and (libs:FindFirstChild("DataAccessAPIClient") or libs:WaitForChild("DataAccessAPIClient", 5))
-            if not mod then return nil end
-            local api = require(mod)
-            return api:GetAPI():GetLocalProfileClass()
-        end)
-        if ok and res then
-            _cachedProfile = res
+local getLocalProfile, getGameStore
+do
+    local _cachedProfile = nil
+    local _profileLoading = false
+    local _profileLastTry = 0
+    function getLocalProfile()
+        if _cachedProfile then return _cachedProfile end
+        -- Guard Lobby Preloader readiness to prevent identity-8 72% hang in autoexec!
+        if isLobbyPlace()
+            and LocalPlayer:GetAttribute("Startup_ClientProfileReadySeconds") == nil
+            and ReplicatedStorage:FindFirstChild("__PROFILE_SNAPSHOT_V2") == nil then
+            return nil
         end
-        _profileLoading = false
-    end)
-    return nil
-end
+        if _profileLoading or (os_clock() - _profileLastTry) < 1.0 then return nil end
+        _profileLoading = true
+        _profileLastTry = os_clock()
+        task_spawn(function()
+            if type(_setid) == "function" then pcall(_setid, 2) end
+            local ok, res = pcall(function()
+                local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 5)
+                local mod = libs and (libs:FindFirstChild("DataAccessAPIClient") or libs:WaitForChild("DataAccessAPIClient", 5))
+                if not mod then return nil end
+                local api = require(mod)
+                return api:GetAPI():GetLocalProfileClass()
+            end)
+            if ok and res then
+                _cachedProfile = res
+            end
+            _profileLoading = false
+        end)
+        return nil
+    end
 
-local _cachedGameStore = nil
-local _gsLoading = false
-local _gsLastTry = 0
-local function getGameStore()
-    -- Never require GameStore in Lobby; warm up asynchronously in Match so nothing EVER blocks!
-    if isLobbyPlace() then return nil end
-    if _cachedGameStore then return _cachedGameStore end
-    if _gsLoading or (os.clock() - _gsLastTry) < 2.0 then return nil end
-    _gsLoading = true
-    _gsLastTry = os.clock()
-    task.spawn(function()
-        local ok, res = pcall(function()
-            local gsMod = ReplicatedStorage:FindFirstChild("GameStore") or ReplicatedStorage:WaitForChild("GameStore", 5)
-            if not gsMod then return nil end
-            return require(gsMod)
+    local _cachedGameStore = nil
+    local _gsLoading = false
+    local _gsLastTry = 0
+    function getGameStore()
+        if isLobbyPlace() then return nil end
+        if _cachedGameStore then return _cachedGameStore end
+        if _gsLoading or (os_clock() - _gsLastTry) < 1.5 then return nil end
+        _gsLoading = true
+        _gsLastTry = os_clock()
+        task_spawn(function()
+            if type(_setid) == "function" then pcall(_setid, 2) end
+            local ok, res = pcall(function()
+                local gsMod = ReplicatedStorage:FindFirstChild("GameStore") or ReplicatedStorage:WaitForChild("GameStore", 5)
+                if not gsMod then return nil end
+                return require(gsMod)
+            end)
+            if ok and type(res) == "table" then
+                _cachedGameStore = res
+            end
+            _gsLoading = false
         end)
-        if ok and type(res) == "table" then
-            _cachedGameStore = res
-        end
-        _gsLoading = false
-    end)
-    return nil
+        return nil
+    end
 end
 
 local function gsGet(key, fallback)
@@ -810,53 +903,58 @@ local function getPackets()
     return (ok and type(pk) == "table") and pk or nil
 end
 
-local _cachedRegistry = nil
-local _regLoading = false
-local _regLastTry = 0
-local function getRegistry()
-    if _cachedRegistry then return _cachedRegistry end
-    if _regLoading or (os.clock() - _regLastTry) < 2.5 then return nil end
-    _regLoading = true
-    _regLastTry = os.clock()
-    task.spawn(function()
-        local ok, reg = pcall(function()
-            local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 5)
-            local mod = libs and (libs:FindFirstChild("RegistryAPI") or libs:WaitForChild("RegistryAPI", 5))
-            if not mod then return nil end
-            return require(mod).registry
+local getRegistry, getFracturesLib
+do
+    local _cachedRegistry = nil
+    local _regLoading = false
+    local _regLastTry = 0
+    function getRegistry()
+        if _cachedRegistry then return _cachedRegistry end
+        if _regLoading or (os_clock() - _regLastTry) < 2.5 then return nil end
+        _regLoading = true
+        _regLastTry = os_clock()
+        task_spawn(function()
+            if type(_setid) == "function" then pcall(_setid, 2) end
+            local ok, reg = pcall(function()
+                local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 5)
+                local mod = libs and (libs:FindFirstChild("RegistryAPI") or libs:WaitForChild("RegistryAPI", 5))
+                if not mod then return nil end
+                return require(mod).registry
+            end)
+            if ok and type(reg) == "table" then
+                _cachedRegistry = reg
+            end
+            _regLoading = false
         end)
-        if ok and type(reg) == "table" then
-            _cachedRegistry = reg
-        end
-        _regLoading = false
-    end)
-    return nil
-end
+        return nil
+    end
 
--- Authoritative Daily Beast Trait Reroll (BeastCrystal) tracker
--- Verified from ReplicatedStorage.Libs.Fractures & PlayUI.Live L2588-2607:
---   Quests.KaijuRaid.Crystals = { Day = floor(os.time()/86400), Nightmare = 0..125, Normal = 0..50 }
-local _cachedFractures = nil
-local _fracLoading = false
-local _fracLastTry = 0
-local function getFracturesLib()
-    if _cachedFractures then return _cachedFractures end
-    if _fracLoading or (os.clock() - _fracLastTry) < 2.5 then return nil end
-    _fracLoading = true
-    _fracLastTry = os.clock()
-    task.spawn(function()
-        local ok, lib = pcall(function()
-            local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 5)
-            local mod = libs and (libs:FindFirstChild("Fractures") or libs:WaitForChild("Fractures", 5))
-            if not mod then return nil end
-            return require(mod)
+    -- Authoritative Daily Beast Trait Reroll (BeastCrystal) tracker
+    -- Verified from ReplicatedStorage.Libs.Fractures & PlayUI.Live L2588-2607:
+    --   Quests.KaijuRaid.Crystals = { Day = floor(os.time()/86400), Nightmare = 0..125, Normal = 0..50 }
+    local _cachedFractures = nil
+    local _fracLoading = false
+    local _fracLastTry = 0
+    function getFracturesLib()
+        if _cachedFractures then return _cachedFractures end
+        if _fracLoading or (os_clock() - _fracLastTry) < 2.5 then return nil end
+        _fracLoading = true
+        _fracLastTry = os_clock()
+        task_spawn(function()
+            if type(_setid) == "function" then pcall(_setid, 2) end
+            local ok, lib = pcall(function()
+                local libs = ReplicatedStorage:FindFirstChild("Libs") or ReplicatedStorage:WaitForChild("Libs", 5)
+                local mod = libs and (libs:FindFirstChild("Fractures") or libs:WaitForChild("Fractures", 5))
+                if not mod then return nil end
+                return require(mod)
+            end)
+            if ok and type(lib) == "table" then
+                _cachedFractures = lib
+            end
+            _fracLoading = false
         end)
-        if ok and type(lib) == "table" then
-            _cachedFractures = lib
-        end
-        _fracLoading = false
-    end)
-    return nil
+        return nil
+    end
 end
 
 local function formatResetCountdown(nowSec)
@@ -1109,108 +1207,187 @@ local function switchKaijuStage(targetDiff)
 end
 
 -- ============================================================================
--- 5. COMPACT DRAGGABLE HUD
+-- 5. UNIFIED MIDNIGHT SLATE DRAGGABLE HUD
 -- ============================================================================
 local function buildHud()
-    if hudGui then pcall(function() hudGui:Destroy() end) end
-    local sg = Instance.new("ScreenGui")
+    if hudGui then pcall(_destroy, hudGui) end
+    local parent = resolveGuiParent()
+    if not parent then return end
+    local old = parent:FindFirstChild("KaijuCityFarmHUD")
+    if old then pcall(_destroy, old) end
+
+    local sg = Instance_new("ScreenGui")
     sg.Name = "KaijuCityFarmHUD"
     sg.ResetOnSpawn = false
-    sg.DisplayOrder = 100
+    sg.IgnoreGuiInset = true
+    sg.DisplayOrder = 10000
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    sg:SetAttribute("_AR_PROTECTED_GUI", true)
 
-    local main = Instance.new("Frame")
+    local FULL_W, FULL_H = 324, 240
+    local main = Instance_new("Frame")
     main.Name = "Main"
-    main.Size = UDim2.fromOffset(316, 232)
-    main.Position = UDim2.new(0, 14, 0.5, -116)
-    main.BackgroundColor3 = Color3.fromRGB(16, 13, 24)
-    main.BackgroundTransparency = 0.08
+    main.Size = UDim2_fromOffset(FULL_W, FULL_H)
+    main.Position = UDim2_new(0, 14, 0.5, -120)
+    main.BackgroundColor3 = Color3_fromRGB(13, 16, 24)
+    main.BackgroundTransparency = 0.04
     main.BorderSizePixel = 0
+    main.ClipsDescendants = true
     main.Active = true
-    main.Draggable = true
-    local mainCorner = Instance.new("UICorner")
-    mainCorner.CornerRadius = UDim.new(0, 10)
+    local mainCorner = Instance_new("UICorner")
+    mainCorner.CornerRadius = UDim_new(0, 10)
     mainCorner.Parent = main
-    local st = Instance.new("UIStroke")
-    st.Color = Color3.fromRGB(190, 90, 255)
-    st.Thickness = 1.6
+    local st = Instance_new("UIStroke")
+    st.Color = Color3_fromRGB(56, 189, 248)
+    st.Thickness = 1.3
     st.Parent = main
     main.Parent = sg
 
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -16, 0, 26)
-    title.Position = UDim2.fromOffset(10, 6)
+    local header = Instance_new("Frame")
+    header.Name = "Header"
+    header.Size = UDim2_new(1, 0, 0, 30)
+    header.BackgroundColor3 = Color3_fromRGB(20, 25, 38)
+    header.BorderSizePixel = 0
+    header.Parent = main
+    local hCorner = Instance_new("UICorner")
+    hCorner.CornerRadius = UDim_new(0, 10)
+    hCorner.Parent = header
+
+    local title = Instance_new("TextLabel")
+    title.Size = UDim2_new(1, -44, 1, 0)
+    title.Position = UDim2_fromOffset(10, 0)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBold
-    title.TextSize = 14
+    title.TextSize = 12
     title.TextXAlignment = Enum.TextXAlignment.Left
-    title.TextColor3 = Color3.fromRGB(230, 165, 255)
-    title.Text = "PoloskaHub · Kaiju v2.12 (" .. CONFIG.Strategy .. ")"
-    title.Parent = main
+    title.TextColor3 = Color3_fromRGB(241, 245, 249)
+    title.Text = "KAIJU CITY FARM v3.0 [" .. CONFIG.Strategy .. "]"
+    title.Parent = header
 
-    local stats = Instance.new("TextLabel")
+    local minBtn = Instance_new("TextButton")
+    minBtn.Size = UDim2_fromOffset(22, 20)
+    minBtn.Position = UDim2_new(1, -28, 0.5, -10)
+    minBtn.BackgroundColor3 = Color3_fromRGB(30, 41, 59)
+    minBtn.BorderSizePixel = 0
+    minBtn.Font = Enum.Font.GothamBold
+    minBtn.TextSize = 12
+    minBtn.TextColor3 = Color3_fromRGB(226, 232, 240)
+    minBtn.Text = "-"
+    minBtn.Parent = header
+    local minCorner = Instance_new("UICorner")
+    minCorner.CornerRadius = UDim_new(0, 5)
+    minCorner.Parent = minBtn
+
+    local body = Instance_new("Frame")
+    body.Name = "Body"
+    body.Size = UDim2_new(1, 0, 1, -30)
+    body.Position = UDim2_fromOffset(0, 30)
+    body.BackgroundTransparency = 1
+    body.Parent = main
+
+    local stats = Instance_new("TextLabel")
     stats.Name = "Stats"
-    stats.Size = UDim2.new(1, -20, 0, 146)
-    stats.Position = UDim2.fromOffset(10, 34)
+    stats.Size = UDim2_new(1, -20, 0, 162)
+    stats.Position = UDim2_fromOffset(10, 6)
     stats.BackgroundTransparency = 1
     stats.Font = Enum.Font.Code
     stats.TextSize = 12
     stats.TextWrapped = true
     stats.TextXAlignment = Enum.TextXAlignment.Left
     stats.TextYAlignment = Enum.TextYAlignment.Top
-    stats.TextColor3 = Color3.fromRGB(235, 235, 245)
+    stats.TextColor3 = Color3_fromRGB(226, 232, 240)
     stats.Text = "Initializing..."
-    stats.Parent = main
+    stats.Parent = body
     hudRefs.stats = stats
 
     local function makeBtn(text, x, w, col, cb)
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(w, 26)
-        b.Position = UDim2.fromOffset(x, 195)
+        local b = Instance_new("TextButton")
+        b.Size = UDim2_fromOffset(w, 26)
+        b.Position = UDim2_fromOffset(x, 174)
         b.BackgroundColor3 = col
         b.BorderSizePixel = 0
         b.Font = Enum.Font.GothamBold
         b.TextSize = 11
-        b.TextColor3 = Color3.fromRGB(255, 255, 255)
+        b.TextColor3 = Color3_fromRGB(241, 245, 249)
         b.Text = text
-        local btnCorner = Instance.new("UICorner")
-        btnCorner.CornerRadius = UDim.new(0, 6)
+        local btnCorner = Instance_new("UICorner")
+        btnCorner.CornerRadius = UDim_new(0, 6)
         btnCorner.Parent = b
-        b.Parent = main
+        b.Parent = body
         trackConn(b.Activated:Connect(cb))
         return b
     end
 
-    hudRefs.pauseBtn = makeBtn("Pause", 10, 66, Color3.fromRGB(65, 130, 75), function()
+    hudRefs.pauseBtn = makeBtn("Pause", 10, 68, Color3_fromRGB(22, 163, 74), function()
         CONFIG.Enabled = not CONFIG.Enabled
-        hudRefs.pauseBtn.Text = CONFIG.Enabled and "Pause" or "Resume"
-        hudRefs.pauseBtn.BackgroundColor3 = CONFIG.Enabled and Color3.fromRGB(65, 130, 75) or Color3.fromRGB(165, 115, 40)
+        setProp(hudRefs.pauseBtn, "Text", CONFIG.Enabled and "Pause" or "Resume")
+        setProp(hudRefs.pauseBtn, "BackgroundColor3", CONFIG.Enabled and Color3_fromRGB(22, 163, 74) or Color3_fromRGB(180, 83, 9))
     end)
 
-    hudRefs.renderBtn = makeBtn(CONFIG.Disable3DRender and "3D: OFF" or "3D: ON", 82, 68, Color3.fromRGB(70, 80, 145), function()
+    hudRefs.renderBtn = makeBtn(CONFIG.Disable3DRender and "3D: OFF" or "3D: ON", 84, 70, Color3_fromRGB(14, 116, 144), function()
         apply3dRenderState(not CONFIG.Disable3DRender)
-        hudRefs.renderBtn.Text = CONFIG.Disable3DRender and "3D: OFF" or "3D: ON"
+        setProp(hudRefs.renderBtn, "Text", CONFIG.Disable3DRender and "3D: OFF" or "3D: ON")
     end)
 
-    hudRefs.chaosBtn = makeBtn(CONFIG.AutoChaos and "Chaos:ON" or "Chaos:OFF", 156, 74, Color3.fromRGB(140, 55, 130), function()
+    hudRefs.chaosBtn = makeBtn(CONFIG.AutoChaos and "Chaos:ON" or "Chaos:OFF", 160, 80, Color3_fromRGB(88, 62, 168), function()
         CONFIG.AutoChaos = not CONFIG.AutoChaos
-        hudRefs.chaosBtn.Text = CONFIG.AutoChaos and "Chaos:ON" or "Chaos:OFF"
+        setProp(hudRefs.chaosBtn, "Text", CONFIG.AutoChaos and "Chaos:ON" or "Chaos:OFF")
     end)
 
-    makeBtn("Stop", 236, 64, Color3.fromRGB(155, 48, 56), function()
+    makeBtn("Stop", 246, 68, Color3_fromRGB(185, 28, 28), function()
         cleanup()
     end)
 
-    pcall(function() sg.Parent = CoreGui end)
-    if not sg.Parent then
-        pcall(function() sg.Parent = LocalPlayer:WaitForChild("PlayerGui", 5) end)
-    end
+    -- Smooth Drag Controller (replaces broken deprecated Frame.Draggable = true)
+    local dragging, dragStart, startPos = false, nil, nil
+    trackConn(header.InputBegan:Connect(function(inp)
+        local ut = inp.UserInputType
+        if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = inp.Position
+            startPos = main.Position
+        end
+    end))
+    trackConn(UserInputService.InputChanged:Connect(function(inp)
+        if not dragging then return end
+        local ut = inp.UserInputType
+        if ut == Enum.UserInputType.MouseMovement or ut == Enum.UserInputType.Touch then
+            local d = inp.Position - dragStart
+            main.Position = UDim2_new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end))
+    trackConn(UserInputService.InputEnded:Connect(function(inp)
+        local ut = inp.UserInputType
+        if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+
+    local collapsed = false
+    trackConn(minBtn.Activated:Connect(function()
+        collapsed = not collapsed
+        body.Visible = not collapsed
+        minBtn.Text = collapsed and "+" or "-"
+        main.Size = UDim2_fromOffset(FULL_W, collapsed and 30 or FULL_H)
+    end))
+
+    trackConn(UserInputService.InputBegan:Connect(function(inp, gp)
+        if gp then return end
+        if inp.KeyCode == Enum.KeyCode.Insert then
+            sg.Enabled = not sg.Enabled
+        elseif inp.KeyCode == Enum.KeyCode.End then
+            cleanup()
+        end
+    end))
+
+    sg.Parent = parent
     hudGui = sg
 end
 
 local function refreshHud()
     if not hudRefs.stats then return end
-    local elapsed = math.max(0, math.floor(os.clock() - STATE.RunStartClock))
-    local avgStr = STATE.SessionWins > 0 and string.format("%dm%02ds", math.floor((STATE.TotalRunSec / STATE.SessionWins) / 60), math.floor((STATE.TotalRunSec / STATE.SessionWins) % 60)) or "--"
+    local elapsed = math_max(0, math_floor(os_clock() - STATE.RunStartClock))
+    local avgStr = STATE.SessionWins > 0 and string_format("%dm%02ds", math_floor((STATE.TotalRunSec / STATE.SessionWins) / 60), math_floor((STATE.TotalRunSec / STATE.SessionWins) % 60)) or "--"
     local daily = STATE.DailyCache or {
         nmGot = STATE.DailyLocalGot.Nightmare or 0,
         nmCap = 125,
@@ -1219,52 +1396,102 @@ local function refreshHud()
         resetText = formatResetCountdown(),
     }
     local diffLabel = tostring(STATE.ActiveDiff or (isLobbyPlace() and (STATE.TargetDiff or CONFIG.Difficulty) or CONFIG.Difficulty))
-    local txt = string.format(
+    local txt = string_format(
         "Phase: %s (%s) | W%d/30 | %d¥\nDaily: NM %d/%d | NR %d/%d (%s)\nClass: %s | SP: %d | Shrooms: %d\nCmdr: %s | Chaos: %s | %02d:%02d\nRuns: %d (W:%d) | Avg: %s\nDrops: %d Cores | %d Packs | %d Cry\nRare: %d Kafka | %d No.9 Core\n> %s",
         STATE.Phase,
         diffLabel,
         STATE.Wave,
-        math.floor(STATE.Money),
+        math_floor(STATE.Money),
         daily.nmGot, daily.nmCap, daily.nrGot, daily.nrCap, daily.resetText,
         tostring(STATE.Class or CONFIG.KaijuClass),
         STATE.SP,
         STATE.MushroomsCleared,
         STATE.CommanderDone and "ACTIVE" or (STATE.CommanderPend and "WAIT" or "-"),
         CONFIG.AutoChaos and "ON" or "OFF",
-        math.floor(elapsed / 60), elapsed % 60,
+        math_floor(elapsed / 60), elapsed % 60,
         STATE.SessionRuns, STATE.SessionWins, avgStr,
         STATE.TotalCores, STATE.TotalPacks, STATE.TotalCrystals,
         STATE.TotalKafkas, STATE.TotalNo9Cores,
-        string.sub(STATE.LastStatus, 1, 44)
+        string_sub(STATE.LastStatus, 1, 44)
     )
-    pcall(function() hudRefs.stats.Text = txt end)
-    if blackoutGui and blackoutGui:FindFirstChild("Frame") then
-        local lbl = blackoutGui.Frame:FindFirstChild("Status")
+    setProp(hudRefs.stats, "Text", txt)
+    if blackoutGui and blackoutGui.Enabled then
+        local fr = blackoutGui:FindFirstChild("Frame")
+        local lbl = fr and fr:FindFirstChild("Status")
         if lbl then
-            pcall(function()
-                lbl.Text = string.format("Kaiju City %s · W%d/30 · Daily NM %d/%d | NR %d/%d (%s) · Runs:%d (W:%d) · Packs:%d · Kafka:%d",
-                    diffLabel, STATE.Wave, daily.nmGot, daily.nmCap, daily.nrGot, daily.nrCap, daily.resetText, STATE.SessionRuns, STATE.SessionWins, STATE.TotalPacks, STATE.TotalKafkas)
-            end)
+            setProp(lbl, "Text", string_format("Kaiju City %s · W%d/30 · Daily NM %d/%d | NR %d/%d (%s) · Runs:%d (W:%d) · Packs:%d · Kafka:%d",
+                diffLabel, STATE.Wave, daily.nmGot, daily.nmCap, daily.nrGot, daily.nrCap, daily.resetText, STATE.SessionRuns, STATE.SessionWins, STATE.TotalPacks, STATE.TotalKafkas))
         end
     end
 end
 
 -- ============================================================================
--- 6. DISCORD WEBHOOK (POLOSKAHUB FORMAT)
+-- 6. DISCORD WEBHOOK (POLOSKAHUB FORMAT + HTTP 429 RETRY)
 -- ============================================================================
+local function countInventoryItem(itemName)
+    local prof = getLocalProfile()
+    if not prof then return nil end
+    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
+    if not (okI and type(inv) == "table" and type(inv.Items) == "table") then return nil end
+
+    local direct = inv.Items[itemName]
+    if type(direct) == "number" then
+        return math_floor(direct)
+    end
+
+    -- Handle both name-keyed ({ [itemName] = { Count = N } }) and UUID-keyed entries in one pass (avoids 2x double-counting!)
+    local total = 0
+    local targetLower = string_lower(itemName)
+    for k, entry in pairs(inv.Items) do
+        if type(entry) == "table" then
+            local eName = tostring(entry.Name or entry.ItemName or entry.Id or "")
+            if k == itemName or string_lower(tostring(k)) == targetLower or eName == itemName or string_lower(eName) == targetLower then
+                total += tonumber(entry.Count) or tonumber(entry.Amount) or tonumber(entry.Quantity) or 1
+            end
+        elseif k == itemName and tonumber(entry) then
+            total += tonumber(entry)
+        end
+    end
+    return math_floor(total)
+end
+
+local sendRunWebhook
+do
 local function httpPostJson(url, bodyTable)
     if not url or url == "" then return false end
-    local req = (syn and syn.request) or (http and http.request) or http_request or request
-    if not req then return false end
+    local req = (type(syn) == "table" and syn.request)
+        or (type(http) == "table" and http.request)
+        or http_request
+        or request
+    if type(req) ~= "function" then return false end
     local okEnc, payload = pcall(HttpService.JSONEncode, HttpService, bodyTable)
-    if not okEnc then return false end
-    local okReq = pcall(req, {
-        Url = url,
-        Method = "POST",
-        Headers = { ["Content-Type"] = "application/json" },
-        Body = payload,
-    })
-    return okReq
+    if not okEnc or type(payload) ~= "string" then return false end
+
+    for attempt = 0, 2 do
+        local okReq, res = pcall(req, {
+            Url     = url,
+            Method  = "POST",
+            Headers = { ["Content-Type"] = "application/json" },
+            Body    = payload,
+        })
+        if not okReq then return false end
+        local code = (type(res) == "table") and tonumber(res.StatusCode) or 200
+        if code >= 200 and code < 300 then
+            return true
+        elseif code == 429 and attempt < 2 then
+            local retryAfter = 2.0
+            if type(res.Body) == "string" and res.Body ~= "" then
+                local okJ, j = pcall(HttpService.JSONDecode, HttpService, res.Body)
+                if okJ and type(j) == "table" and tonumber(j.retry_after) then
+                    retryAfter = math_clamp(tonumber(j.retry_after) + 0.3, 0.5, 15.0)
+                end
+            end
+            task_wait(retryAfter)
+        elseif attempt < 2 then
+            task_wait(1.2 * (attempt + 1))
+        end
+    end
+    return false
 end
 
 local function fmtInt(n)
@@ -1396,10 +1623,7 @@ local function buildBoardUnitsAndSuitText()
                     local uDef = unitsReg and unitsReg[entry.UnitName]
                     local cfg = uDef and uDef.configuration or {}
                     local disp = cfg.DisplayName or entry.UnitName
-                    local tr = ""
-                    if type(entry.Traits) == "table" and #entry.Traits > 0 then
-                        tr = table.concat(entry.Traits, ", ")
-                    end
+                    local tr = formatTraitsList(entry.Traits)
                     local isFarm = (cfg.Archetype == "Farm" or cfg.UnitType == "Farm"
                         or string.find(string.lower(entry.UnitName .. " " .. disp), "speedwagon", 1, true) ~= nil
                         or string.find(string.lower(entry.UnitName .. " " .. disp), "speedcart", 1, true) ~= nil
@@ -1471,34 +1695,7 @@ local function buildBoardUnitsAndSuitText()
     return (#lines > 0) and table.concat(lines, "\n") or "No placed unit data"
 end
 
-local function countInventoryItem(itemName)
-    local prof = getLocalProfile()
-    if not prof then return nil end
-    local okI, inv = pcall(function() return prof:GetField("Inventory") end)
-    if not (okI and type(inv) == "table" and type(inv.Items) == "table") then return nil end
-
-    local direct = inv.Items[itemName]
-    if type(direct) == "number" then
-        return math.floor(direct)
-    end
-
-    -- Handle both name-keyed ({ [itemName] = { Count = N } }) and UUID-keyed entries in one pass (avoids 2x double-counting!)
-    local total = 0
-    local targetLower = string.lower(itemName)
-    for k, entry in pairs(inv.Items) do
-        if type(entry) == "table" then
-            local eName = tostring(entry.Name or entry.ItemName or entry.Id or "")
-            if k == itemName or string.lower(tostring(k)) == targetLower or eName == itemName or string.lower(eName) == targetLower then
-                total += tonumber(entry.Count) or tonumber(entry.Amount) or tonumber(entry.Quantity) or 1
-            end
-        elseif k == itemName and tonumber(entry) then
-            total += tonumber(entry)
-        end
-    end
-    return math.floor(total)
-end
-
-local function sendRunWebhook(won, durationSec, earned, unitEquipLines, rareDrops, xpEarned)
+function sendRunWebhook(won, durationSec, earned, unitEquipLines, rareDrops, xpEarned)
     if CONFIG.WebhookUrl == "" then return end
     if won and not CONFIG.WebhookOnVictory then return end
     if (not won) and not CONFIG.WebhookOnDefeat then return end
@@ -1632,7 +1829,8 @@ local function sendRunWebhook(won, durationSec, earned, unitEquipLines, rareDrop
             }
         }
     }
-    task.spawn(httpPostJson, CONFIG.WebhookUrl, body)
+    task_spawn(httpPostJson, CONFIG.WebhookUrl, body)
+end
 end
 
 -- ============================================================================
@@ -1701,6 +1899,8 @@ local function autoRedeemCodes()
     end
 end
 
+local runAllLobbyGoldShops, needsGoldShopLobbyDetour
+do
 local function getCurrentGoldShopRotation()
     local okM, mLib = pcall(function()
         return require(ReplicatedStorage.Libs.MerchantLib)
@@ -1829,13 +2029,13 @@ local function autoBuyGoldMerchantItems()
     end
 end
 
-local function runAllLobbyGoldShops()
+function runAllLobbyGoldShops()
     pcall(autoBuyGoldBeastPacks)
     pcall(autoBuyGoldMerchantItems)
     writeGoldShopCheckedRotation(getCurrentGoldShopRotation())
 end
 
-local function needsGoldShopLobbyDetour()
+function needsGoldShopLobbyDetour()
     if not (CONFIG.AutoBuyGoldPacks and CONFIG.AutoBuyGoldDetour) then return false end
     local gold, prof = getProfileGold()
     if gold < 5000 then return false end
@@ -1853,6 +2053,7 @@ local function needsGoldShopLobbyDetour()
         end
     end
     return false
+end
 end
 
 -- Opt-in: spend KaijuCores on BeastCrystal in Beast Trials Shop (FracturesShop, 150 Cores ea, stock 500)
@@ -2343,14 +2544,20 @@ local function isSpotFreeOfUnits(pos, radius)
     return true
 end
 
+local _cachedRayParams = RaycastParams.new()
+_cachedRayParams.FilterType = Enum.RaycastFilterType.Include
+_cachedRayParams.IgnoreWater = true
+local _cachedRayFolder = nil
+local _cachedRayDown = Vector3_new(0, -140, 0)
+
 local function raycastPlacementSurface(x, z, wantAir)
     local folder = Workspace:FindFirstChild(wantAir and "AirPlacements" or "GroundPlacements")
     if not folder then return nil end
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Include
-    params.FilterDescendantsInstances = { folder }
-    params.IgnoreWater = true
-    local res = Workspace:Raycast(Vector3.new(x, 80, z), Vector3.new(0, -140, 0), params)
+    if _cachedRayFolder ~= folder then
+        _cachedRayFolder = folder
+        _cachedRayParams.FilterDescendantsInstances = { folder }
+    end
+    local res = Workspace:Raycast(Vector3_new(x, 80, z), _cachedRayDown, _cachedRayParams)
     if res and res.Instance and res.Instance.Name == "PlacementArea" then
         return res.Position
     end
@@ -3260,6 +3467,48 @@ local function runMatchLoop()
         end
     end)
 
+    -- Single-pass per-tick placed unit bucket cache (replaces 15x/tick UnitsPlaced scans & fixes nil gohus/yutas crash!)
+    local EMPTY_LIST = {}
+    local placedBuckets = { [1] = {}, [2] = {}, [3] = {}, [4] = {}, [5] = {}, [6] = {} }
+    local function refreshPlacedBuckets()
+        for i = 1, 6 do
+            table_clear(placedBuckets[i])
+        end
+        if not slotsMapped then return end
+        local folder = Workspace:FindFirstChild("UnitsPlaced")
+        if not folder then return end
+        local list = folder:GetChildren()
+        for i = 1, #list do
+            local m = list[i]
+            if m:IsA("Model") then
+                local cfg = m:FindFirstChild("configuration")
+                local owner = cfg and cfg:FindFirstChild("Owner")
+                local isMine = false
+                if owner then
+                    if owner.ClassName == "StringValue" then
+                        isMine = (owner.Value == LocalPlayer.Name)
+                    elseif owner.ClassName == "ObjectValue" then
+                        isMine = (owner.Value == LocalPlayer)
+                    end
+                end
+                if isMine then
+                    local mUuid = m:GetAttribute("UUID")
+                    local mName = m.Name
+                    for idx = 1, 6 do
+                        local s = slots[idx]
+                        if s and ((s.uuid and mUuid == s.uuid) or mName == s.unitName) then
+                            table_insert(placedBuckets[idx], m)
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local function bucketFor(slotInfo)
+        return (slotInfo and placedBuckets[slotInfo.idx]) or EMPTY_LIST
+    end
+
     -- ========================================================================
     -- MAIN TICK LOOP (0.10s, xpcall-guarded against transient Replay/Reset nils!)
     -- ========================================================================
@@ -3277,7 +3526,7 @@ local function runMatchLoop()
         local finishedNow = (gsGet("GameFinished", false) == true)
         if (not finishedNow) and w <= 1 and (
             lastWaveSeen >= 5
-            or (STATE.MatchEnded and (os.clock() - (STATE.MatchEndedAt or 0)) >= 1.5)
+            or (STATE.MatchEnded and (os_clock() - (STATE.MatchEndedAt or 0)) >= 1.5)
         ) then
             logLine("New replayed run detected — resetting run state!")
             resetPerRunState()
@@ -3288,87 +3537,12 @@ local function runMatchLoop()
             handleRunEnd(nil, nil, nil, nil, nil)
         end
 
-        refreshHud()
-
         if not CONFIG.Enabled or STATE.MatchEnded then
-            task.wait(0.35)
+            task_wait(0.35)
         else
-            -- 1. Auto-Start Vote before Wave 1
-            if CONFIG.AutoStart and not isMatchStarted() and (os.clock() - lastStartVote) > 1.5 then
-                lastStartVote = os.clock()
-                STATE.Phase = "StartVote"
-                if packets and packets.StartVoteRequest then
-                    pcall(function() packets.StartVoteRequest:Fire() end)
-                end
-                local gsv = events and events:FindFirstChild("GameStartVote")
-                if gsv and gsv:IsA("RemoteEvent") then
-                    pcall(function() gsv:FireServer(true) end)
-                end
-            end
+            -- Single O(N) pass over UnitsPlaced for the entire tick!
+            refreshPlacedBuckets()
 
-            -- 2. Select Kaiju Class immediately (Wave 0/1)
-            if kaijuReq and not STATE.Class and (os.clock() - lastClassTry) > 1.5 then
-                lastClassTry = os.clock()
-                local wantClass = CONFIG.KaijuClass
-                local okC, resC = pcall(function() return kaijuReq:InvokeServer("Class", wantClass) end)
-                if okC and type(resC) == "table" and resC.ok then
-                    STATE.Class = wantClass
-                    if wantClass == "Commander" then STATE.CommanderPend = true end
-                    logLine("Selected Kaiju Class: " .. wantClass)
-                elseif okC and type(resC) == "table" and wantClass == "Destroyer" and string.find(string.lower(tostring(resC.message or "")), "already") then
-                    -- Another player took Destroyer in co-op -> fall back to Commander!
-                    local ok2, res2 = pcall(function() return kaijuReq:InvokeServer("Class", "Commander") end)
-                    if ok2 and type(res2) == "table" and res2.ok then
-                        STATE.Class = "Commander"
-                        STATE.CommanderPend = true
-                        logLine("Destroyer taken — switched to Commander!")
-                    end
-                end
-            end
-
-            -- 3. Speed & Chaos Controller (Killbox: Chaos W1..W29 w/ AutoSkip=true -> 2x on W30; Safe/Split: after opener)
-            local cmdrModels = commanderSlot and getPlacedBySlot(commanderSlot) or {}
-            local earlyDefenseUp
-            if CONFIG.Strategy == "Killbox" then
-                earlyDefenseUp = (not byRole.Farm) or (#getPlacedBySlot(byRole.Farm) >= 1) or (w >= 2)
-            elseif STATE.Class == "Commander" then
-                earlyDefenseUp = (#cmdrModels > 0) and (STATE.CommanderDone or getUnitUpgradeLevel(cmdrModels[1]) >= 4)
-            else
-                -- Destroyer / Exterminator has no Commander Free-Max -> wait until Hybrid DPS (Gohu/Yoti) or Gojo Upg 4+ is up before Chaos Mode!
-                earlyDefenseUp = (#gohus >= 1) or (#yutas >= 1) or (#cmdrModels > 0 and getUnitUpgradeLevel(cmdrModels[1]) >= 4)
-            end
-            local wantChaos = CONFIG.AutoChaos and earlyDefenseUp and (w >= CONFIG.ChaosStartWave) and (w < CONFIG.ChaosStopWave)
-            applySpeedAndChaos(2, wantChaos)
-
-            -- Fallback CanSkip poll (catches mid-match injection and guarantees 5s Chaos skips if SkipVoteState packet was missed)
-            if (CONFIG.AutoSkip or wantChaos) and packets and packets.SkipVoteRequest and gsGet("CanSkip", false) == true and (os.clock() - lastSkipPoll) >= 0.75 then
-                lastSkipPoll = os.clock()
-                pcall(function() packets.SkipVoteRequest:Fire(true) end)
-            end
-
-            -- 4. Mushrooms handled asynchronously by background worker thread (zero 6-FPS main-loop stalls!)
-
-            -- 5. Auto-Buy Optimal Suit Tree (whenever SP available)
-            if CONFIG.AutoSuit and kaijuReq and STATE.SP >= 2 and (os.clock() - lastSuitTry) >= 1.2 then
-                for _, step in ipairs(SUIT_BUILD_ORDER) do
-                    local curRank = tonumber(STATE.SuitNodes[step.id]) or 0
-                    if curRank < step.targetRank then
-                        if STATE.SP >= step.cost then
-                            lastSuitTry = os.clock()
-                            local okB, resB = pcall(function() return kaijuReq:InvokeServer("Buy", step.id) end)
-                            if okB and type(resB) == "table" and resB.ok then
-                                STATE.SuitNodes[step.id] = curRank + 1
-                                STATE.SP = math.max(0, STATE.SP - step.cost)
-                                logLine(string.format("Suit Bought: %s Rank %d", step.id, curRank + 1))
-                            end
-                        end
-                        break
-                    end
-                end
-            end
-
-            -- 6. PLACEMENT & UPGRADE STATE MACHINE (SPAWNCAMP TURBO vs SAFE CONVERGENCE)
-            STATE.Phase = string.format("Wave %d", w)
             local farmSlot   = byRole.Farm
             local gojoSlot   = byRole.Gojo
             local gohuSlot   = byRole.Gohu
@@ -3383,19 +3557,95 @@ local function runMatchLoop()
             local sjwSlot    = byRole.SoloWoo
             local kafkaSlot  = byRole.Kafka
 
-            local farms   = farmSlot   and getPlacedBySlot(farmSlot)   or {}
-            local gojos   = gojoSlot   and getPlacedBySlot(gojoSlot)   or {}
-            local gohus   = gohuSlot   and getPlacedBySlot(gohuSlot)   or {}
-            local tojis   = tojiSlot   and getPlacedBySlot(tojiSlot)   or {}
-            local yutas   = yutaSlot   and getPlacedBySlot(yutaSlot)   or {}
-            local gohuns  = gohunSlot  and getPlacedBySlot(gohunSlot)  or {}
-            local kaidos  = kaidoSlot  and getPlacedBySlot(kaidoSlot)  or {}
-            local deltas  = deltaSlot  and getPlacedBySlot(deltaSlot)  or {}
-            local dios    = dioSlot    and getPlacedBySlot(dioSlot)    or {}
-            local juliuss = juliusSlot and getPlacedBySlot(juliusSlot) or {}
-            local igross  = igrosSlot  and getPlacedBySlot(igrosSlot)  or {}
-            local sjws    = sjwSlot    and getPlacedBySlot(sjwSlot)    or {}
-            local kafkas  = kafkaSlot  and getPlacedBySlot(kafkaSlot)  or {}
+            local farms      = bucketFor(farmSlot)
+            local gojos      = bucketFor(gojoSlot)
+            local gohus      = bucketFor(gohuSlot)
+            local tojis      = bucketFor(tojiSlot)
+            local yutas      = bucketFor(yutaSlot)
+            local gohuns     = bucketFor(gohunSlot)
+            local kaidos     = bucketFor(kaidoSlot)
+            local deltas     = bucketFor(deltaSlot)
+            local dios       = bucketFor(dioSlot)
+            local juliuss    = bucketFor(juliusSlot)
+            local igross     = bucketFor(igrosSlot)
+            local sjws       = bucketFor(sjwSlot)
+            local kafkas     = bucketFor(kafkaSlot)
+            local cmdrModels = bucketFor(commanderSlot)
+
+            -- 1. Auto-Start Vote before Wave 1
+            if CONFIG.AutoStart and not isMatchStarted() and (os_clock() - lastStartVote) > 1.5 then
+                lastStartVote = os_clock()
+                STATE.Phase = "StartVote"
+                if packets and packets.StartVoteRequest then
+                    pcall(packets.StartVoteRequest.Fire, packets.StartVoteRequest)
+                end
+                local gsv = events and events:FindFirstChild("GameStartVote")
+                if gsv and gsv.ClassName == "RemoteEvent" then
+                    pcall(gsv.FireServer, gsv, true)
+                end
+            end
+
+            -- 2. Select Kaiju Class immediately (Wave 0/1)
+            if kaijuReq and not STATE.Class and (os_clock() - lastClassTry) > 1.5 then
+                lastClassTry = os_clock()
+                local wantClass = CONFIG.KaijuClass
+                local okC, resC = pcall(kaijuReq.InvokeServer, kaijuReq, "Class", wantClass)
+                if okC and type(resC) == "table" and resC.ok then
+                    STATE.Class = wantClass
+                    if wantClass == "Commander" then STATE.CommanderPend = true end
+                    logLine("Selected Kaiju Class: " .. wantClass)
+                elseif okC and type(resC) == "table" and wantClass == "Destroyer" and string_find(string_lower(tostring(resC.message or "")), "already", 1, true) then
+                    local ok2, res2 = pcall(kaijuReq.InvokeServer, kaijuReq, "Class", "Commander")
+                    if ok2 and type(res2) == "table" and res2.ok then
+                        STATE.Class = "Commander"
+                        STATE.CommanderPend = true
+                        logLine("Destroyer taken — switched to Commander!")
+                    end
+                end
+            end
+
+            -- 3. Speed & Chaos Controller (gohus/yutas/farms/cmdrModels all pre-populated from single snapshot!)
+            local earlyDefenseUp
+            if CONFIG.Strategy == "Killbox" then
+                earlyDefenseUp = (not farmSlot) or (#farms >= 1) or (w >= 2)
+            elseif STATE.Class == "Commander" then
+                earlyDefenseUp = (#cmdrModels > 0) and (STATE.CommanderDone or getUnitUpgradeLevel(cmdrModels[1]) >= 4)
+            else
+                earlyDefenseUp = (#gohus >= 1) or (#yutas >= 1) or (#cmdrModels > 0 and getUnitUpgradeLevel(cmdrModels[1]) >= 4)
+            end
+            local wantChaos = CONFIG.AutoChaos and earlyDefenseUp and (w >= CONFIG.ChaosStartWave) and (w < CONFIG.ChaosStopWave)
+            applySpeedAndChaos(2, wantChaos)
+
+            -- Fallback CanSkip poll
+            if (CONFIG.AutoSkip or wantChaos) and packets and packets.SkipVoteRequest and gsGet("CanSkip", false) == true and (os_clock() - lastSkipPoll) >= 0.75 then
+                lastSkipPoll = os_clock()
+                pcall(packets.SkipVoteRequest.Fire, packets.SkipVoteRequest, true)
+            end
+
+            -- 4. Mushrooms handled asynchronously by background worker thread
+
+            -- 5. Auto-Buy Optimal Suit Tree (whenever SP available)
+            if CONFIG.AutoSuit and kaijuReq and STATE.SP >= 2 and (os_clock() - lastSuitTry) >= 1.2 then
+                for i = 1, #SUIT_BUILD_ORDER do
+                    local step = SUIT_BUILD_ORDER[i]
+                    local curRank = tonumber(STATE.SuitNodes[step.id]) or 0
+                    if curRank < step.targetRank then
+                        if STATE.SP >= step.cost then
+                            lastSuitTry = os_clock()
+                            local okB, resB = pcall(kaijuReq.InvokeServer, kaijuReq, "Buy", step.id)
+                            if okB and type(resB) == "table" and resB.ok then
+                                STATE.SuitNodes[step.id] = curRank + 1
+                                STATE.SP = math_max(0, STATE.SP - step.cost)
+                                logLine(string_format("Suit Bought: %s Rank %d", step.id, curRank + 1))
+                            end
+                        end
+                        break
+                    end
+                end
+            end
+
+            -- 6. PLACEMENT & UPGRADE STATE MACHINE (SPAWNCAMP TURBO vs SAFE CONVERGENCE)
+            STATE.Phase = string_format("Wave %d", w)
 
             local useSplit = (CONFIG.Strategy == "SplitSpawn")
             local useKillbox = (CONFIG.Strategy == "Killbox")
@@ -3498,14 +3748,14 @@ local function runMatchLoop()
 
             -- Fire Commander FREE-MAX on target unit the instant it exists!
             if kaijuReq and STATE.Class == "Commander" and not STATE.CommanderDone and commanderSlot then
-                local tModels = getPlacedBySlot(commanderSlot)
+                local tModels = (#cmdrModels > 0 and cmdrModels) or getPlacedBySlot(commanderSlot)
                 if #tModels > 0 then
                     local targetModel = tModels[1]
                     if targetModel:GetAttribute("KaijuCommander") == true then
                         STATE.CommanderDone = true
                         STATE.CommanderPend = false
                     else
-                        local okCmd, resCmd = pcall(function() return kaijuReq:InvokeServer("Commander", targetModel) end)
+                        local okCmd, resCmd = pcall(kaijuReq.InvokeServer, kaijuReq, "Commander", targetModel)
                         if okCmd and type(resCmd) == "table" and resCmd.ok then
                             STATE.CommanderDone = true
                             STATE.CommanderPend = false
@@ -3640,9 +3890,10 @@ local function runMatchLoop()
                         and { SPAWN_SPOTS.Spawn2B, SPAWN_SPOTS.Spawn3B, SPAWN_SPOTS.Spawn1A }
                         or  (useKillbox and { KILLBOX_SPOTS.Extra1, KILLBOX_SPOTS.Extra2, KILLBOX_SPOTS.Slot5 } or { ROLE_SPOTS.Extra1, ROLE_SPOTS.Extra2, ROLE_SPOTS.Extra3 })
                     for i, ex in ipairs(extras) do
-                        local exPlaced = getPlacedBySlot(ex)
+                        local exPlaced = bucketFor(ex)
                         if #exPlaced < ex.maxPlace and yen >= ex.placePrice then
                             placeUnitAt(ex, extraSpots[((i - 1) % #extraSpots) + 1])
+                            refreshPlacedBuckets()
                             yen = getMoney()
                         end
                     end
@@ -3680,7 +3931,7 @@ local function runMatchLoop()
                     if deltaSlot  then table.insert(upgradeOrder, { slot = deltaSlot,  models = deltas }) end
                     if juliusSlot then table.insert(upgradeOrder, { slot = juliusSlot, models = juliuss }) end
                     for _, ex in ipairs(extras) do
-                        table.insert(upgradeOrder, { slot = ex, models = getPlacedBySlot(ex) })
+                        table.insert(upgradeOrder, { slot = ex, models = bucketFor(ex) })
                     end
 
                     for _, item in ipairs(upgradeOrder) do
